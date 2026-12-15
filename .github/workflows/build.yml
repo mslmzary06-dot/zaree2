@@ -1,4 +1,4 @@
-name: Build 32-bit APK
+name: Build 64-bit APK
 
 on:
   push:
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Build 32-bit APK
+      - name: Build 64-bit APK
         id: build
         uses: flet-dev/flet-build-action@v1
         with:
@@ -19,11 +19,11 @@ jobs:
           runner-python-version: "3.14"
           bundled-python-version: "3.14"
           build-number: ${{ github.run_number }}
-          extra-args: "--arch armeabi-v7a"
+          extra-args: "--arch arm64-v8a"
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: zaree-apk-32bit
+          name: zaree-apk-64bit
           path: ${{ steps.build.outputs.archive-path }}
           archive: false
