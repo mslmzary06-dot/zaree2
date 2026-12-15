@@ -1,4 +1,4 @@
-name: Build 32-bit APK
+name: Build APK
 
 on:
   push:
@@ -16,22 +16,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: '3.47.9'
-
-      - name: Install dependencies
+      - name: Install Flet CLI and dependencies
         run: |
-          pip install flet
-          pip install jdatetime
+          pip install flet-cli flet jdatetime
 
-      - name: Build APK (32-bit)
-        run: flet build apk --arch armeabi-v7a
+      - name: Build APK (64-bit and 32-bit)
+        run: flet build apk --arch arm64-v8a --arch armeabi-v7a
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-armeabi-v7a
+          name: zaree-apk
           path: build/apk/*.apk
