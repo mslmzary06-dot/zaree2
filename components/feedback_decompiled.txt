@@ -1,0 +1,25 @@
+# pycrefine: 5 places could not be reconstructed reliably; treat the source below as unverified there:
+#   - unsupported_version_construct: async def is not decompiled and is written as a plain def (issue #85) [in <module> at MAKE_FUNCTION (offset 70); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in run_action at GET_AWAITABLE (offset 10); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in run_action at SEND (offset 14); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in run_action at END_SEND (offset 24); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in run_action at CLEANUP_THROW (offset 32); Python 3.14]
+import logging
+import flet as ft
+log = logging.getLogger('app.feedback')
+
+def show_message(message):
+    ft.context.page.show_dialog(ft.SnackBar(ft.Text(message)))
+
+def run_action(action, error='عملیات انجام نشد'):
+    try:
+        yield None
+        action
+        return True
+    except ValueError as exc:
+        show_message(str(exc))
+        return False
+    except Exception:
+        log.exception('Shop action failed')
+        show_message(error)
+        return False

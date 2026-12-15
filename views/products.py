@@ -1,0 +1,136 @@
+import flet as ft
+import theme
+from components.feedback import run_action, show_message
+from components.screen import Screen
+from components.shop_ui import empty_message, money
+from state import StateContext
+
+@ft.component
+def ProductsScreen():
+    state = ft.use_context(StateContext)
+    form_open, set_form_open = ft.use_state(False)
+    delete_id, set_delete_id = ft.use_state(None)
+    editing_id, set_editing_id = ft.use_state(None)
+    name, set_name = ft.use_state('')
+    category_id, set_category_id = ft.use_state('')
+    unit, set_unit = ft.use_state('عدد')
+    qty, set_qty = ft.use_state('')
+    buy_price, set_buy_price = ft.use_state('')
+    profit_percent, set_profit_percent = ft.use_state('')
+
+    cat_map = {c.id: c.name for c in state.categories}
+
+    def begin_edit(item=None):
+        set_editing_id(item.id if item else None)
+        set_name(item.name if item else '')
+        set_category_id(item.category_id if item else (state.categories[0].id if state.categories else ''))
+        set_unit(item.unit if item else 'عدد')
+        set_qty(str(item.qty) if item else '')
+        set_buy_price(str(item.buy_price) if item else '')
+        set_profit_percent(str(item.profit_percent) if item else '')
+        set_form_open(True)
+
+    try:
+        b_price = float(buy_price or 0)
+        p_pct = float(profit_percent or 0)
+        suggested_preview = b_price * (1 + p_pct / 100.0)
+    except ValueError:
+        suggested_preview = 0.0
+
+    async def save(e=None):
+        if not name.strip() or not category_id:
+            show_message('نام کالا و دسته‌بندی را انتخاب کنید')
+            return
+        try:
+            q_val = float(qty or 0)
+            bp_val = float(buy_price or 0)
+            pp_val = float(profit_percent or 0)
+        except ValueError:
+            show_message('مقدار، قیمت خرید و درصد سود باید عدد باشند')
+            return
+        if await run_action(state.save_product(name, category_id, unit, q_val, bp_val, pp_val, editing_id)):
+            set_form_open(False)
+
+    async def remove(e=None):
+        if await run_action(state.delete_product(delete_id)):
+            set_delete_id(None)
+
+    cat_dropdown = ft.Dropdown(
+        label='دسته‌بندی',
+        value=(category_id or None),
+        options=[ft.DropdownOption(key=c.id, text=c.name) for c in state.categories],
+        on_select=lambda e: set_category_id(e.control.value),
+    )
+
+    dialog = ft.AlertDialog(
+        title=ft.Text('ویرایش کالا' if editing_id else 'کالای جدید'),
+        content=ft.Column(tight=True, scroll=ft.ScrollMode.AUTO, controls=[
+            ft.TextField(label='نام کالا', value=name, autofocus=True, on_change=(lambda e: set_name(e.control.value))),
+            cat_dropdown,
+            ft.TextField(label='واحد (مثلا عدد، کیلوگرم)', value=unit, on_change=(lambda e: set_unit(e.control.value))),
+            ft.TextField(label='موجودی', value=qty, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_qty(e.control.value))),
+            ft.TextField(label='قیمت خرید واحد (تومان)', value=buy_price, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_buy_price(e.control.value))),
+            ft.TextField(label='درصد سود پیشنهادی (%)', value=profit_percent, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_profit_percent(e.control.value))),
+            ft.Container(
+                padding=theme.Space.S,
+                border_radius=theme.Radius.S,
+                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                content=ft.Text(f"قیمت پیشنهادی فروش: {money(suggested_preview)}", weight=ft.FontWeight.BOLD, color=ft.Colors.PRIMARY),
+            )
+        ]),
+        actions=[
+            ft.TextButton('انصراف', on_click=(lambda e: set_form_open(False))),
+            ft.FilledButton('ذخیره', on_click=save)
+        ],
+        on_dismiss=(lambda e: set_form_open(False))
+    )
+
+    confirm = ft.AlertDialog(
+        title=ft.Text('حذف کالا؟'),
+        content=ft.Text('کالاهایی که در سابقه فروش هستند قابل حذف نیستند.'),
+        actions=[
+            ft.TextButton('انصراف', on_click=(lambda e: set_delete_id(None))),
+            ft.FilledButton('حذف', on_click=remove)
+        ],
+        on_dismiss=(lambda e: set_delete_id(None))
+    )
+
+    ft.use_dialog(dialog if form_open else None)
+    ft.use_dialog(confirm if delete_id else None)
+
+    rows = []
+    for item in state.products:
+        rows.append(
+            ft.Container(
+                padding=theme.Space.S,
+                border_radius=theme.Radius.S,
+                bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+                content=ft.Row(controls=[
+                    ft.Icon(ft.Icons.INVENTORY_2, color=ft.Colors.PRIMARY),
+                    ft.Column(expand=True, spacing=theme.Space.XS, controls=[
+                        ft.Text(f"{item.name} · {cat_map.get(item.category_id, '-')}", weight=ft.FontWeight.W_600),
+                        ft.Text(f"موجودی: {item.qty:g} {item.unit} · خرید: {money(item.buy_price)}", color=ft.Colors.ON_SURFACE_VARIANT),
+                        ft.Text(f"سود: {item.profit_percent:g}% · فروش پیشنهادی: {money(item.suggested_price)}", color=ft.Colors.PRIMARY),
+                    ]),
+                    ft.IconButton(ft.Icons.EDIT, tooltip='ویرایش', on_click=(lambda e, item=item: begin_edit(item))),
+                    ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip='حذف', icon_color=ft.Colors.ERROR, on_click=(lambda e, item=item: set_delete_id(item.id)))
+                ])
+            )
+        )
+
+    body = ft.Column(
+        expand=True,
+        scroll=ft.ScrollMode.AUTO,
+        spacing=theme.Space.M,
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        controls=[
+            ft.Row(controls=[
+                ft.Text(f"{len(state.products)} کالا", theme_style=theme.Text.TITLE, weight=ft.FontWeight.BOLD),
+                ft.Container(expand=True),
+                ft.FilledButton('افزودن کالا', icon=ft.Icons.ADD, on_click=(lambda e: begin_edit()))
+            ]),
+            ft.Divider(),
+            *(rows if rows else [empty_message(ft.Icons.INVENTORY_2, 'کالایی ثبت نشده', 'ابتدا دسته‌بندی و سپس کالا ثبت کنید.')])
+        ]
+    )
+    return Screen('کالاها', body, tab='/products')

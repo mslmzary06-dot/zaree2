@@ -1,0 +1,84 @@
+# pycrefine: 10 places could not be reconstructed reliably; treat the source below as unverified there:
+#   - unsupported_version_construct: async def is not decompiled and is written as a plain def (issue #85) [in ProductsScreen at MAKE_FUNCTION (offset 538); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.save at CLEANUP_THROW (offset 270); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.save at GET_AWAITABLE (offset 152); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.save at SEND (offset 156); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.save at END_SEND (offset 166); Python 3.14]
+#   - unsupported_version_construct: async def is not decompiled and is written as a plain def (issue #85) [in ProductsScreen at MAKE_FUNCTION (offset 554); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.remove at GET_AWAITABLE (offset 58); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.remove at SEND (offset 62); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.remove at END_SEND (offset 72); Python 3.14]
+#   - unsupported_version_construct: await, async for and async with are not decompiled (issue #85) [in ProductsScreen.<locals>.remove at CLEANUP_THROW (offset 112); Python 3.14]
+import flet as ft
+import theme
+from components.feedback import run_action
+from components.screen import Screen
+from components.shop_ui import empty_message, money
+from state import StateContext
+@ft.component
+def ProductsScreen():
+    state = ft.use_context(StateContext)
+    form_open, set_form_open = ft.use_state(False)
+    delete_id, set_delete_id = ft.use_state(None)
+    editing_id, set_editing_id = ft.use_state(None)
+    name, set_name = ft.use_state('')
+    category_id, set_category_id = ft.use_state('')
+    unit, set_unit = ft.use_state('عدد')
+    qty, set_qty = ft.use_state('')
+    buy_price, set_buy_price = ft.use_state('')
+    def begin_edit(item=None):
+        set_editing_id(item.id if item else None)
+        set_name(item.name if item else '')
+        if item:
+            pass
+        else:
+            pass
+        item.category_id(state.categories[0].id if state.categories else '')
+        set_unit(item.unit if item else 'عدد')
+        set_qty(str(item.qty) if item else '')
+        set_buy_price(str(item.buy_price) if item else '')
+        set_form_open(True)
+
+    def save():
+        try:
+            amount = float((qty or 0))
+            price = float((buy_price or 0))
+        except ValueError:
+            from components.feedback import show_message
+            show_message('مقدار یا قیمت را به\u200cدرستی وارد کنید')
+            return None
+        continue
+        yield None
+        if run_action(state.save_product(name, category_id, unit, amount, price, editing_id)):
+            set_form_open(False)
+            return None
+        return None
+
+    def remove():
+        yield None
+        if run_action(state.delete_product(delete_id)):
+            set_delete_id(None)
+            return None
+        return None
+
+    dialog = ft.AlertDialog(title=ft.Text('ویرایش کالا' if editing_id else 'کالای جدید'), content=ft.Column(tight=True, scroll=ft.ScrollMode.AUTO, controls=[ft.TextField(label='نام کالا', value=name, autofocus=True, on_change=(lambda e: set_name(e.control.value))), ft.Dropdown(label='دسته\u200cبندی', value=(category_id or None), options=[ft.DropdownOption(key=c.id, text=c.name) for c in state.categories], on_select=(lambda e: set_category_id(e.control.value))), ft.Dropdown(label='واحد', value=unit, options=[ft.DropdownOption(key='عدد', text='عدد'), ft.DropdownOption(key='کیلوگرم', text='کیلوگرم')], on_select=(lambda e: set_unit(e.control.value))), ft.TextField(label='موجودی', value=qty, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_qty(e.control.value))), ft.TextField(label='قیمت خرید واحد (تومان)', value=buy_price, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_buy_price(e.control.value)))]), actions=[ft.TextButton('انصراف', on_click=(lambda: set_form_open(False))), ft.FilledButton('ذخیره', on_click=save)], on_dismiss=(lambda: set_form_open(False)))
+    confirm = ft.AlertDialog(title=ft.Text('حذف کالا؟'), content=ft.Text('کالاهایی که سابقهٔ فروش دارند قابل حذف نیستند.'), actions=[ft.TextButton('انصراف', on_click=(lambda: set_delete_id(None))), ft.FilledButton('حذف', on_click=remove)], on_dismiss=(lambda: set_delete_id(None)))
+    if form_open:
+        pass
+    else:
+        pass
+    dialog(confirm if delete_id else None)
+    category_names = {c.id: c.name for c in state.categories}
+    for item in state.products:
+        _res = item
+        _res.append(ft.Container(padding=theme.Space.S, border_radius=theme.Radius.S, bgcolor=ft.Colors.SURFACE_CONTAINER_LOW, content=ft.Row(controls=[ft.Column(expand=True, spacing=theme.Space.XS, controls=[ft.Text(item.name, weight=ft.FontWeight.W_600), ft.Text(f"{category_names.get(item.category_id, '—')} · موجودی {item.qty:g} {item.unit}", color=ft.Colors.ON_SURFACE_VARIANT), ft.Text(f"خرید واحد: {money(item.buy_price)}", theme_style=theme.Text.LABEL, color=ft.Colors.ON_SURFACE_VARIANT)]), ft.IconButton(ft.Icons.EDIT, tooltip='ویرایش', on_click=(lambda e, item=item: begin_edit(item))), ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip='حذف', icon_color=ft.Colors.ERROR, on_click=(lambda e, item=item: set_delete_id(item.id)))])))
+    rows = []
+    item = _res
+    if not state.categories:
+        pass
+    else:
+        pass
+    body = True(expand=ft.ScrollMode.AUTO, scroll=theme.Space.M, spacing=ft.CrossAxisAlignment.STRETCH, horizontal_alignment=ft.Row(controls=[ft.Text(f"{len(state.products)} کالا", theme_style=theme.Text.TITLE, weight=ft.FontWeight.BOLD), ft.Container(expand=True), ft.FilledButton('افزودن', icon=ft.Icons.ADD, on_click=(lambda: begin_edit()), disabled=(not state.categories))]), controls=[ft.Text('برای ثبت کالا ابتدا یک دسته\u200cبندی بسازید.', color=ft.Colors.ON_SURFACE_VARIANT), ft.Container(), ft.Divider(), *(rows or [empty_message(ft.Icons.INVENTORY_2, 'کالایی ثبت نشده', 'کالاهای فروشگاه را به همراه موجودی وارد کنید.')])])
+    return Screen('کالاها و موجودی', body, tab='/products')
+    ft.use_dialog
+    item = ft.Column
