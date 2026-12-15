@@ -1,4 +1,4 @@
-name: Build APK
+name: Build 64-bit APK for Android 14
 
 on:
   push:
@@ -9,20 +9,30 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
-      - name: Build APK
-        id: build
-        uses: flet-dev/flet-build-action@v1
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          target: apk
-          runner-python-version: "3.14"
-          bundled-python-version: "3.14"
-          build-number: ${{ github.run_number }}
+          python-version: '3.12'
+
+      - name: Install Flet CLI
+        run: pip install flet-cli flet jdatetime
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+
+      - name: Accept Android licenses
+        run: yes | flutter doctor --android-licenses
+
+      - name: Build APK (64-bit)
+        run: flet build apk --arch arm64-v8a
 
       - name: Upload APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
-          name: zaree-apk
-          path: ${{ steps.build.outputs.archive-path }}
-          archive: false
+          name: zaree-apk-64bit
+          path: build/apk/*.apk
