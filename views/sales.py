@@ -1,11 +1,26 @@
 import uuid
+from datetime import date
 import flet as ft
 import theme
+import jdatetime
 from components.feedback import run_action, show_message
 from components.screen import Screen
 from components.shop_ui import empty_message, money
 from models import Sale, invoice_key
 from state import StateContext
+
+def shamsi_date(value):
+    """تبدیل تاریخ میلادی ISO به شمسی برای نمایش"""
+    if not value:
+        return ''
+    try:
+        g_date = date.fromisoformat(str(value)[:10])
+        return jdatetime.date.fromgregorian(date=g_date).strftime("%Y/%m/%d")
+    except Exception:
+        return str(value)
+
+def to_persian_digits(value):
+    return str(value or '').translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))
 
 def make_invoice_text(lines, phone=''):
     """متن فاکتور برای مشتری (بدون هیچ اطلاعاتی از سود فروشنده)"""
@@ -50,7 +65,7 @@ def make_invoice_text(lines, phone=''):
         )
         
     return (
-        f"فاکتور فروشگاه زارعی\nتاریخ: {first.date}\nمشتری: {first.customer_name}{phone_line}\n"
+        f"فاکتور فروشگاه زارعی\nتاریخ: {shamsi_date(first.date)}\nمشتری: {first.customer_name}{phone_line}\n"
         f"--------------------\n{detail}\n--------------------"
         f"{discount_section}\nمبلغ قابل پرداخت: {money(total_net)}\nبا تشکر از خرید شما"
     )
@@ -177,7 +192,7 @@ def invoice_preview(lines, phone, show_profit=False):
             ]), 
             ft.Divider(), 
             ft.Text(f"مشتری: {first.customer_name}"), 
-            ft.Text(f"موبایل: {phone}   ·   تاریخ: {first.date}", color=ft.Colors.ON_SURFACE_VARIANT), 
+            ft.Text(f"موبایل: {phone}   ·   تاریخ: {shamsi_date(first.date)}", color=ft.Colors.ON_SURFACE_VARIANT), 
             ft.Divider(), 
             *item_rows, 
             ft.Divider(), 
@@ -318,19 +333,23 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                 set_cart([])
                 _clear_inputs()
 
+    # --- اصلاح گزینه‌های مشتری: شامل کد انگلیسی، کد فارسی و نام برای جستجوی کامل ---
     customer_options = [
-        ft.DropdownOption(key=str(c.sub_id), text=f"{c.sub_id} - {c.name}")
+        ft.DropdownOption(
+            key=str(c.sub_id),
+            text=f"{c.sub_id} | {to_persian_digits(c.sub_id)} | {c.name}"
+        )
         for c in state.customers
     ]
     
     customer_input = ft.Dropdown(
-        label='کد اشتراک مشتری',
-        value=(subscription_code or None),
+        label='کد اشتراک مشتری (تایپ کد یا نام برای جستجو)',
+        value=(normalized_code or None),
         editable=True, 
         enable_filter=True, 
-        menu_height=200,
+        menu_height=220,
         options=customer_options,
-        on_select=lambda e: set_subscription_code(str(e.control.value) if e.control.value else ''),
+        on_select=lambda e: set_subscription_code(normalize_digits(str(e.control.value)).split()[0] if e.control.value else ''),
     )
     
     customer_result = ft.Text(
@@ -461,7 +480,7 @@ def RecentInvoices(sales, on_view, on_edit, on_delete):
                 content=ft.Row(controls=[
                     ft.Column(expand=True, spacing=theme.Space.XS, controls=[
                         ft.Text(f"{lines[0].customer_name} · {len(lines)} قلم", weight=ft.FontWeight.W_600), 
-                        ft.Text(f"{lines[0].date} · جمع: {money(total_net)}{disc_text}", color=ft.Colors.ON_SURFACE_VARIANT),
+                        ft.Text(f"{shamsi_date(lines[0].date)} · جمع: {money(total_net)}{disc_text}", color=ft.Colors.ON_SURFACE_VARIANT),
                         ft.Text(profit_text, color=ft.Colors.PRIMARY, size=12)
                     ]), 
                     ft.IconButton(ft.Icons.RECEIPT_LONG, tooltip='نمایش فاکتور', on_click=(lambda e, items=lines: on_view(items))), 
