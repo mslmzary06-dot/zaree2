@@ -19,6 +19,7 @@ def ProductsScreen():
     profit_percent, set_profit_percent = ft.use_state('')
 
     cat_map = {c.id: c.name for c in state.categories}
+    fixed_units = ['عدد', 'کیلوگرم', 'لیتر']
 
     def begin_edit(item=None):
         set_editing_id(item.id if item else None)
@@ -48,7 +49,8 @@ def ProductsScreen():
         except ValueError:
             show_message('مقدار، قیمت خرید و درصد سود باید عدد باشند')
             return
-        if await run_action(state.save_product(name, category_id, unit, q_val, bp_val, pp_val, editing_id)):
+        final_unit = (unit or '').strip() or 'عدد'
+        if await run_action(state.save_product(name, category_id, final_unit, q_val, bp_val, pp_val, editing_id)):
             set_form_open(False)
 
     async def remove(e=None):
@@ -62,12 +64,21 @@ def ProductsScreen():
         on_select=lambda e: set_category_id(e.control.value),
     )
 
+    # منوی کشویی واحدهای ثابت
+    unit_dropdown = ft.Dropdown(
+        label='واحدهای پرکاربرد',
+        value=(unit if unit in fixed_units else None),
+        options=[ft.DropdownOption(key=u, text=u) for u in fixed_units],
+        on_select=lambda e: set_unit(str(e.control.value) if e.control.value else 'عدد'),
+    )
+
     dialog = ft.AlertDialog(
         title=ft.Text('ویرایش کالا' if editing_id else 'کالای جدید'),
         content=ft.Column(tight=True, scroll=ft.ScrollMode.AUTO, controls=[
             ft.TextField(label='نام کالا', value=name, autofocus=True, on_change=(lambda e: set_name(e.control.value))),
             cat_dropdown,
-            ft.TextField(label='واحد (مثلا عدد، کیلوگرم)', value=unit, on_change=(lambda e: set_unit(e.control.value))),
+            unit_dropdown,
+            ft.TextField(label='یا واحد دلخواه را تایپ کنید', value=unit, on_change=(lambda e: set_unit(e.control.value))),
             ft.TextField(label='موجودی', value=qty, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_qty(e.control.value))),
             ft.TextField(label='قیمت خرید واحد (تومان)', value=buy_price, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_buy_price(e.control.value))),
             ft.TextField(label='درصد سود پیشنهادی (%)', value=profit_percent, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_profit_percent(e.control.value))),
