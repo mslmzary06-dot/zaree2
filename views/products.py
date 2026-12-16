@@ -98,7 +98,7 @@ def ProductsScreen():
 
     confirm = ft.AlertDialog(
         title=ft.Text('حذف کالا؟'),
-        content=ft.Text('کالاهایی که در سابقه فروش هستند قابل حذف نیستند.'),
+        content=ft.Text('فقط کالای بدون موجودی حذف می‌شود؛ سابقهٔ فروش در فاکتورهای قبلی باقی می‌ماند.'),
         actions=[
             ft.TextButton('انصراف', on_click=(lambda e: set_delete_id(None))),
             ft.FilledButton('حذف', on_click=remove)

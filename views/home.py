@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+import logging
 import flet as ft
 import theme
 import jdatetime
@@ -7,6 +8,8 @@ from components.screen import Screen
 from components.shop_ui import empty_message, metric_card, money
 from models import invoice_key
 from state import StateContext
+
+log = logging.getLogger(__name__)
 
 def _get_buy_price(sale, products):
     bp = getattr(sale, 'buy_price', 0.0) or 0.0
@@ -238,6 +241,25 @@ def HomeScreen():
         ])
     )
 
+    report_screenshot = ft.Screenshot(content=comprehensive_card)
+
+    async def share_summary_image(e=None):
+        try:
+            image = await report_screenshot.capture(pixel_ratio=2)
+            await ft.Share().share_files(
+                [
+                    ft.ShareFile.from_bytes(
+                        image,
+                        mime_type='image/png',
+                        name='خلاصه-عملکرد-فروشگاه.png',
+                    )
+                ],
+                title='خلاصه عملکرد فروشگاه زارعی',
+            )
+        except Exception:
+            log.exception('Could not share dashboard summary image')
+            show_message('اشتراک‌گذاری تصویر انجام نشد')
+
     inventory_status = ft.Container(
         padding=theme.Space.L, 
         border_radius=theme.Radius.M, 
@@ -253,7 +275,17 @@ def HomeScreen():
     controls = [
         period_bar,
         metrics_row,
-        comprehensive_card,
+        ft.Row(
+            alignment=ft.MainAxisAlignment.END,
+            controls=[
+                ft.OutlinedButton(
+                    'اشتراک‌گذاری تصویر خلاصه',
+                    icon=ft.Icons.SHARE,
+                    on_click=share_summary_image,
+                )
+            ],
+        ),
+        report_screenshot,
         inventory_status
     ]
     

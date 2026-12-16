@@ -83,8 +83,11 @@ class AppState:
         await self._save()
 
     async def delete_product(self, record_id):
-        if any((x.product_id == record_id for x in self.sales)):
-            raise ValueError('این کالا در سابقهٔ فروش وجود دارد و قابل حذف نیست')
+        product = next((x for x in self.products if x.id == record_id), None)
+        if product is None:
+            return
+        if product.qty > 0:
+            raise ValueError('فقط کالایی که موجودی آن تمام شده است قابل حذف است')
         self.products = [x for x in self.products if x.id != record_id]
         await self._save()
 
