@@ -17,6 +17,8 @@ def ProductsScreen():
     qty, set_qty = ft.use_state('')
     buy_price, set_buy_price = ft.use_state('')
     profit_percent, set_profit_percent = ft.use_state('')
+    purchase_account_id, set_purchase_account_id = ft.use_state('')
+    query, set_query = ft.use_state('')
 
     cat_map = {c.id: c.name for c in state.categories}
     fixed_units = ['عدد', 'کیلوگرم', 'لیتر']
@@ -29,7 +31,31 @@ def ProductsScreen():
         set_qty(str(item.qty) if item else '')
         set_buy_price(str(item.buy_price) if item else '')
         set_profit_percent(str(item.profit_percent) if item else '')
+        set_purchase_account_id(item.purchase_account_id if item else '')
         set_form_open(True)
+
+    visible_products = [
+        item
+        for item in state.products
+        if query.strip().casefold() in (
+            f"{item.name} {cat_map.get(item.category_id, '')}"
+        ).casefold()
+    ]
+
+    async def share_products(e=None):
+        if not visible_products:
+            show_message('کالایی برای اشتراک‌گذاری پیدا نشد')
+            return
+        text = 'فهرست کالاهای فروشگاه زارعی\n\n' + '\n'.join(
+            f"{item.name} · {cat_map.get(item.category_id, '-')}\n"
+            f"موجودی: {item.qty:g} {item.unit} · قیمت فروش: "
+            f"{money(item.suggested_price)}"
+            for item in visible_products
+        )
+        await run_action(
+            state.share_text(text, 'فهرست کالاهای فروشگاه زارعی'),
+            'اشتراک‌گذاری فهرست کالاها انجام نشد',
+        )
 
     try:
         b_price = float(buy_price or 0)
@@ -50,7 +76,18 @@ def ProductsScreen():
             show_message('مقدار، قیمت خرید و درصد سود باید عدد باشند')
             return
         final_unit = (unit or '').strip() or 'عدد'
-        if await run_action(state.save_product(name, category_id, final_unit, q_val, bp_val, pp_val, editing_id)):
+        if await run_action(
+            state.save_product(
+                name,
+                category_id,
+                final_unit,
+                q_val,
+                bp_val,
+                pp_val,
+                editing_id,
+                purchase_account_id or None,
+            )
+        ):
             set_form_open(False)
 
     async def remove(e=None):
@@ -71,12 +108,28 @@ def ProductsScreen():
         options=[ft.DropdownOption(key=u, text=u) for u in fixed_units],
         on_select=lambda e: set_unit(str(e.control.value) if e.control.value else 'عدد'),
     )
+    purchase_accounts = [
+        account for account in state.accounts if account.kind != 'credit'
+    ]
+    purchase_account_dropdown = ft.Dropdown(
+        label='حساب پرداخت‌کنندهٔ خرید کالا',
+        value=purchase_account_id or None,
+        options=[
+            ft.DropdownOption(
+                key=account.id,
+                text=account.owner_name or 'حساب نقدی',
+            )
+            for account in purchase_accounts
+        ],
+        on_select=lambda e: set_purchase_account_id(e.control.value or ''),
+    )
 
     dialog = ft.AlertDialog(
         title=ft.Text('ویرایش کالا' if editing_id else 'کالای جدید'),
         content=ft.Column(tight=True, scroll=ft.ScrollMode.AUTO, controls=[
             ft.TextField(label='نام کالا', value=name, autofocus=True, on_change=(lambda e: set_name(e.control.value))),
             cat_dropdown,
+            *([purchase_account_dropdown] if purchase_accounts else []),
             unit_dropdown,
             ft.TextField(label='یا واحد دلخواه را تایپ کنید', value=unit, on_change=(lambda e: set_unit(e.control.value))),
             ft.TextField(label='موجودی', value=qty, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_qty(e.control.value))),
@@ -110,7 +163,7 @@ def ProductsScreen():
     ft.use_dialog(confirm if delete_id else None)
 
     rows = []
-    for item in state.products:
+    for item in visible_products:
         rows.append(
             ft.Container(
                 padding=theme.Space.S,
@@ -136,12 +189,29 @@ def ProductsScreen():
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
             ft.Row(controls=[
-                ft.Text(f"{len(state.products)} کالا", theme_style=theme.Text.TITLE, weight=ft.FontWeight.BOLD),
+                ft.Text(f"{len(visible_products)} کالا", theme_style=theme.Text.TITLE, weight=ft.FontWeight.BOLD),
                 ft.Container(expand=True),
+                ft.OutlinedButton(
+                    'اشتراک‌گذاری متنی',
+                    icon=ft.Icons.SHARE,
+                    on_click=share_products,
+                ),
                 ft.FilledButton('افزودن کالا', icon=ft.Icons.ADD, on_click=(lambda e: begin_edit()))
             ]),
+            ft.TextField(
+                label='جست‌وجوی کالا',
+                prefix_icon=ft.Icons.SEARCH,
+                value=query,
+                on_change=lambda e: set_query(e.control.value),
+            ),
             ft.Divider(),
-            *(rows if rows else [empty_message(ft.Icons.INVENTORY_2, 'کالایی ثبت نشده', 'ابتدا دسته‌بندی و سپس کالا ثبت کنید.')])
+            *(rows if rows else [
+                empty_message(
+                    ft.Icons.INVENTORY_2,
+                    'کالایی پیدا نشد',
+                    'نام کالا یا دسته‌بندی را جست‌وجو کنید.',
+                )
+            ])
         ]
     )
     return Screen('کالاها', body, tab='/products')

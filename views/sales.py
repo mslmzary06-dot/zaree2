@@ -22,7 +22,7 @@ def shamsi_date(value):
 def to_persian_digits(value):
     return str(value or '').translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))
 
-def make_invoice_text(lines, phone=''):
+def make_invoice_text(lines, phone='', invoice_message=''):
     """متن فاکتور برای مشتری (بدون هیچ اطلاعاتی از سود فروشنده)"""
     if not lines:
         return ''
@@ -64,18 +64,35 @@ def make_invoice_text(lines, phone=''):
             f"\nمبلغ کل تخفیف: {money(total_discount_amount)}"
         )
         
+    message_prefix = f'{invoice_message.strip()}\n\n' if invoice_message.strip() else ''
+    loyalty_discount = any(
+        getattr(line, 'promotion_discount_percent', 0) > 0 for line in lines
+    )
+    loyalty_note = (
+        '\nتخفیف وفاداری مشتری در این فاکتور اعمال شد.'
+        if loyalty_discount else ''
+    )
+    purchase_number = getattr(first, 'customer_purchase_number', 0)
+    purchase_note = (
+        f'\nاین خرید، خرید شمارهٔ {purchase_number} شماست.'
+        if purchase_number else ''
+    )
     return (
-        f"فاکتور فروشگاه زارعی\nتاریخ: {shamsi_date(first.date)}\nمشتری: {first.customer_name}{phone_line}\n"
+        f"{message_prefix}فاکتور فروشگاه زارعی\nتاریخ: {shamsi_date(first.date)}\nمشتری: {first.customer_name}{phone_line}\n"
         f"--------------------\n{detail}\n--------------------"
-        f"{discount_section}\nمبلغ قابل پرداخت: {money(total_net)}\nبا تشکر از خرید شما"
+        f"{discount_section}{loyalty_note}{purchase_note}\nمبلغ قابل پرداخت: {money(total_net)}\nبا تشکر از خرید شما"
     )
 
 def normalize_digits(value):
     return str(value or '').translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789'))
 
-def cart_line(line, on_edit, on_remove):
+def cart_line(line, on_edit, on_remove, extra_discount_percent=0.0):
     gross = line['qty'] * line['sell_price']
-    disc_pct = float(line.get('discount_percent', 0) or 0)
+    disc_pct = min(
+        100.0,
+        float(line.get('discount_percent', 0) or 0)
+        + extra_discount_percent,
+    )
     disc_amt = gross * (disc_pct / 100.0)
     net = gross - disc_amt
     
@@ -98,7 +115,7 @@ def cart_line(line, on_edit, on_remove):
         ])
     )
 
-def invoice_preview(lines, phone, show_profit=False):
+def invoice_preview(lines, phone, show_profit=False, invoice_message=''):
     first = lines[0]
     item_rows = []
     total_gross = 0.0
@@ -190,9 +207,33 @@ def invoice_preview(lines, phone, show_profit=False):
                     ft.Text('فاکتور فروش', color=ft.Colors.ON_SURFACE_VARIANT)
                 ])
             ]), 
+            *(
+                [
+                    ft.Container(
+                        padding=theme.Space.S,
+                        border_radius=theme.Radius.S,
+                        bgcolor=ft.Colors.SECONDARY_CONTAINER,
+                        content=ft.Text(
+                            invoice_message,
+                            color=ft.Colors.ON_SECONDARY_CONTAINER,
+                        ),
+                    )
+                ]
+                if invoice_message.strip() else []
+            ),
             ft.Divider(), 
             ft.Text(f"مشتری: {first.customer_name}"), 
             ft.Text(f"موبایل: {phone}   ·   تاریخ: {shamsi_date(first.date)}", color=ft.Colors.ON_SURFACE_VARIANT), 
+            *(
+                [
+                    ft.Text(
+                        f"خرید شمارهٔ {first.customer_purchase_number}",
+                        color=ft.Colors.PRIMARY,
+                        weight=ft.FontWeight.W_600,
+                    )
+                ]
+                if getattr(first, 'customer_purchase_number', 0) else []
+            ),
             ft.Divider(), 
             *item_rows, 
             ft.Divider(), 
@@ -209,6 +250,9 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
     qty, set_qty = ft.use_state('')
     sell_price, set_sell_price = ft.use_state('')
     discount_percent, set_discount_percent = ft.use_state('')
+    payment_type, set_payment_type = ft.use_state('cash')
+    payment_account_id, set_payment_account_id = ft.use_state('')
+    promotion_prompt, set_promotion_prompt = ft.use_state(None)
     cart, set_cart = ft.use_state([])
     editing_id, set_editing_id = ft.use_state(None)
     editing_line_key, set_editing_line_key = ft.use_state(None)
@@ -227,6 +271,10 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
             set_editing_id(inv_key)
             cust = next((c for c in state.customers if c.id == first.customer_id), None)
             set_subscription_code(str(cust.sub_id) if cust else '')
+            set_payment_type(getattr(first, 'payment_type', 'cash'))
+            set_payment_account_id(
+                getattr(first, 'payment_account_id', None) or ''
+            )
             
             loaded_cart = []
             for s in editing_lines:
@@ -237,7 +285,14 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                     'unit': s.unit,
                     'qty': float(s.qty),
                     'sell_price': float(s.sell_price),
-                    'discount_percent': float(getattr(s, 'discount_percent', 0.0) or 0.0),
+                    'discount_percent': max(
+                        0.0,
+                        float(getattr(s, 'discount_percent', 0.0) or 0.0)
+                        - float(
+                            getattr(s, 'promotion_discount_percent', 0.0)
+                            or 0.0
+                        ),
+                    ),
                 })
             set_cart(loaded_cart)
             set_editing_line_key(None)
@@ -264,7 +319,29 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
     except ValueError:
         line_gross = line_disc = line_net = 0.0
         
-    invoice_total = sum((line['qty'] * line['sell_price'] * (1 - float(line.get('discount_percent', 0) or 0)/100.0) for line in cart))
+    editing_promotion_discount = (
+        float(
+            getattr(editing_lines[0], 'promotion_discount_percent', 0.0)
+            or 0.0
+        )
+        if editing_lines else 0.0
+    )
+    invoice_total = sum(
+        (
+            line['qty']
+            * line['sell_price']
+            * (
+                1
+                - min(
+                    100.0,
+                    float(line.get('discount_percent', 0) or 0)
+                    + editing_promotion_discount,
+                )
+                / 100.0
+            )
+            for line in cart
+        )
+    )
     
     def begin_edit_line(line):
         set_editing_line_key(line['key'])
@@ -313,13 +390,22 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
             
         _clear_inputs()
 
-    async def prepare_invoice(e=None):
+    async def save_invoice(promotion_rule_id=None):
+        nonlocal customer
         if not customer:
             show_message('کد اشتراک معتبرِ مشتری را وارد کنید')
             return
             
         if editing_id:
-            if await run_action(state.update_invoice(editing_id, customer.id, cart)):
+            if await run_action(
+                state.update_invoice(
+                    editing_id,
+                    customer.id,
+                    cart,
+                    payment_type,
+                    payment_account_id or None,
+                )
+            ):
                 on_prepared(None)
                 set_cart([])
                 set_editing_id(None)
@@ -328,10 +414,57 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                     on_cancel_edit()
         else:
             invoice_id = uuid.uuid4().hex
-            if await run_action(state.record_invoice(customer.id, cart, invoice_id)):
+            if await run_action(
+                state.record_invoice(
+                    customer.id,
+                    cart,
+                    invoice_id,
+                    payment_type,
+                    payment_account_id or None,
+                    promotion_rule_id,
+                )
+            ):
                 on_prepared([sale for sale in state.sales if invoice_key(sale) == invoice_id])
                 set_cart([])
                 _clear_inputs()
+
+    async def prepare_invoice(e=None):
+        if not customer:
+            show_message('کد اشتراک معتبرِ مشتری را وارد کنید')
+            return
+        if editing_id:
+            await save_invoice()
+            return
+        rule = state.eligible_promotion(customer.id)
+        if rule:
+            set_promotion_prompt(rule)
+        else:
+            await save_invoice()
+
+    async def apply_promotion(e=None):
+        rule = promotion_prompt
+        set_promotion_prompt(None)
+        if rule:
+            await save_invoice(rule.id)
+
+    async def skip_promotion(e=None):
+        set_promotion_prompt(None)
+        await save_invoice()
+
+    promotion_dialog = ft.AlertDialog(
+        title=ft.Text('مشتری مشمول تخفیف شد'),
+        content=ft.Text(
+            f'این مشتری به حد نصاب خرید رسیده است. '
+            f'تخفیف {promotion_prompt.discount_percent:g}% روی این فاکتور اعمال شود؟'
+            if promotion_prompt else ''
+        ),
+        actions=[
+            ft.TextButton('بدون تخفیف ثبت شود', on_click=skip_promotion),
+            ft.FilledButton('اعمال تخفیف و ثبت', on_click=apply_promotion),
+        ],
+        on_dismiss=lambda e: set_promotion_prompt(None),
+    )
+    ft.use_dialog(promotion_dialog if promotion_prompt else None)
 
     # --- اصلاح گزینه‌های مشتری: شامل کد انگلیسی، کد فارسی و نام برای جستجوی کامل ---
     customer_options = [
@@ -361,7 +494,8 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         cart_line(
             line,
             (lambda e, l=line: begin_edit_line(l)),
-            (lambda e, key=line['key']: set_cart([x for x in cart if x['key'] != key]))
+            (lambda e, key=line['key']: set_cart([x for x in cart if x['key'] != key])),
+            editing_promotion_discount,
         )
         for line in cart
     ]
@@ -380,6 +514,35 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         enable_filter=True,
         options=[ft.DropdownOption(key=p.id, text=f"{p.name} · موجودی {p.qty:g} {p.unit}") for p in state.products if p.qty > 0], 
         on_select=on_product_select,
+    )
+    payment_type_input = ft.Dropdown(
+        label='نحوه پرداخت',
+        value=payment_type,
+        options=[
+            ft.DropdownOption(key='cash', text='نقدی'),
+            ft.DropdownOption(key='credit', text='اعتباری'),
+        ],
+        on_select=lambda e: (
+            set_payment_type(e.control.value or 'cash'),
+            set_payment_account_id(
+                payment_account_id if e.control.value == 'cash' else ''
+            ),
+        ),
+    )
+    receiving_accounts = [
+        account for account in state.accounts if account.kind != 'credit'
+    ]
+    payment_account_input = ft.Dropdown(
+        label='واریز وجه به حساب',
+        value=payment_account_id or None,
+        options=[
+            ft.DropdownOption(
+                key=account.id,
+                text=account.owner_name or 'حساب نقدی',
+            )
+            for account in receiving_accounts
+        ],
+        on_select=lambda e: set_payment_account_id(e.control.value or ''),
     )
 
     header_controls = []
@@ -417,6 +580,11 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         *header_controls,
         customer_input, 
         customer_result, 
+        payment_type_input,
+        *(
+            [payment_account_input]
+            if payment_type == 'cash' and receiving_accounts else []
+        ),
         product_input,
         ft.Row(wrap=True, controls=[
             ft.TextField(label=f"مقدار {product.unit if product else ''}", value=qty, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_qty(e.control.value))), 
@@ -452,12 +620,20 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
             'ذخیره ویرایش فاکتور' if editing_id else 'ثبت و آماده‌سازی فاکتور', 
             icon=ft.Icons.RECEIPT_LONG, 
             on_click=prepare_invoice, 
-            disabled=((not cart) or (not customer))
+            disabled=(
+                (not cart)
+                or (not customer)
+                or (
+                    payment_type == 'cash'
+                    and bool(receiving_accounts)
+                    and not payment_account_id
+                )
+            )
         )
     ])
 
 @ft.component
-def RecentInvoices(sales, on_view, on_edit, on_delete):
+def RecentInvoices(sales, accounts, on_view, on_edit, on_delete):
     grouped = {}
     for sale in sales:
         grouped.setdefault(invoice_key(sale), []).append(sale)
@@ -471,6 +647,21 @@ def RecentInvoices(sales, on_view, on_edit, on_delete):
         
         profit_text = f"سود: {money(total_profit)} ({profit_pct:g}%)"
         disc_text = f" · تخفیف: {money(total_disc)}" if total_disc > 0 else ""
+        first = lines[0]
+        payment_account = next(
+            (
+                account for account in accounts
+                if account.id == getattr(first, 'payment_account_id', None)
+            ),
+            None,
+        )
+        payment_text = (
+            'اعتباری'
+            if getattr(first, 'payment_type', 'cash') == 'credit'
+            else f'نقدی · {payment_account.owner_name or "حساب"}'
+            if payment_account
+            else 'نقدی'
+        )
         
         rows.append(
             ft.Container(
@@ -481,6 +672,7 @@ def RecentInvoices(sales, on_view, on_edit, on_delete):
                     ft.Column(expand=True, spacing=theme.Space.XS, controls=[
                         ft.Text(f"{lines[0].customer_name} · {len(lines)} قلم", weight=ft.FontWeight.W_600), 
                         ft.Text(f"{shamsi_date(lines[0].date)} · جمع: {money(total_net)}{disc_text}", color=ft.Colors.ON_SURFACE_VARIANT),
+                        ft.Text(f'پرداخت: {payment_text}', color=ft.Colors.ON_SURFACE_VARIANT, size=12),
                         ft.Text(profit_text, color=ft.Colors.PRIMARY, size=12)
                     ]), 
                     ft.IconButton(ft.Icons.RECEIPT_LONG, tooltip='نمایش فاکتور', on_click=(lambda e, items=lines: on_view(items))), 
@@ -501,7 +693,9 @@ def SalesScreen():
     
     customer = next((c for c in state.customers if invoice and c.id == invoice[0].customer_id), None)
     phone = customer.phone if customer else ''
-    invoice_text = make_invoice_text((invoice or []), phone)
+    invoice_text = make_invoice_text(
+        (invoice or []), phone, state.invoice_message
+    )
     
     async def remove_invoice(e=None):
         if await run_action(state.delete_invoice(delete_id)):
@@ -527,7 +721,7 @@ def SalesScreen():
 
     invoice_dialog = ft.AlertDialog(
         title=ft.Text('فاکتور فروش'), 
-        content=ft.Column(height=theme.DIALOG_CONTENT_HEIGHT, scroll=ft.ScrollMode.AUTO, controls=[invoice_preview(invoice, phone, show_profit=True) if invoice else ft.Text('')]), 
+        content=ft.Column(height=theme.DIALOG_CONTENT_HEIGHT, scroll=ft.ScrollMode.AUTO, controls=[invoice_preview(invoice, phone, show_profit=True, invoice_message=state.invoice_message) if invoice else ft.Text('')]),
         actions=[
             ft.TextButton('بستن', on_click=(lambda e: set_invoice(None))), 
             ft.OutlinedButton('کپی متن (برای مشتری)', icon=ft.Icons.CONTENT_COPY, on_click=copy_invoice), 
@@ -580,7 +774,13 @@ def SalesScreen():
             ), 
             ft.Divider(), 
             ft.Text('فاکتورهای اخیر', theme_style=theme.Text.TITLE, weight=ft.FontWeight.BOLD), 
-            RecentInvoices(state.sales, set_invoice, set_editing_lines, set_delete_id)
+            RecentInvoices(
+                state.sales,
+                state.accounts,
+                set_invoice,
+                set_editing_lines,
+                set_delete_id,
+            )
         ]
     )
     

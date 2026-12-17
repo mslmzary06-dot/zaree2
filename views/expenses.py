@@ -17,6 +17,7 @@ def ExpensesScreen():
     # فیلدها
     title, set_title = ft.use_state('')
     amount, set_amount = ft.use_state('')
+    account_id, set_account_id = ft.use_state('')
     
     # تاریخ پیش‌فرض شمسی
     today_shamsi = jdatetime.date.fromgregorian(date=date.today()).strftime("%Y/%m/%d")
@@ -26,6 +27,7 @@ def ExpensesScreen():
         set_editing_id(item.id if item else None)
         set_title(item.title if item else '')
         set_amount(str(item.amount) if item else '')
+        set_account_id(item.account_id if item else '')
         
         # تبدیل تاریخ میلادی ذخیره شده به شمسی برای نمایش در فرم
         if item and item.date:
@@ -61,20 +63,39 @@ def ExpensesScreen():
             show_message('فرمت تاریخ شمسی باید مثل 1403/01/01 باشد')
             return
 
-        if await state.save_expense(title, amt, final_date, editing_id):
+        if await run_action(
+            state.save_expense(title, amt, final_date, editing_id, account_id or None)
+        ):
             set_form_open(False)
 
     async def remove(e=None):
-        if await state.delete_expense(delete_id):
+        if await run_action(state.delete_expense(delete_id)):
             set_delete_id(None)
             show_message('هزینه حذف شد')
+
+    payable_accounts = [
+        item for item in state.accounts if item.kind != 'credit'
+    ]
+    account_dropdown = ft.Dropdown(
+        label='پرداخت از حساب',
+        value=account_id or None,
+        options=[
+            ft.DropdownOption(
+                key=item.id,
+                text=item.owner_name or item.kind,
+            )
+            for item in payable_accounts
+        ],
+        on_select=lambda e: set_account_id(e.control.value or ''),
+    )
 
     dialog = ft.AlertDialog(
         title=ft.Text('ویرایش هزینه' if editing_id else 'ثبت هزینه جدید'), 
         content=ft.Column(tight=True, controls=[
             ft.TextField(label='عنوان هزینه (مثلا قبض برق)', value=title, on_change=(lambda e: set_title(e.control.value))), 
             ft.TextField(label='مبلغ (تومان)', value=amount, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_amount(e.control.value))), 
-            ft.TextField(label='تاریخ (شمسی)', value=exp_date, on_change=(lambda e: set_exp_date(e.control.value)), hint_text="1403/05/12")
+            ft.TextField(label='تاریخ (شمسی)', value=exp_date, on_change=(lambda e: set_exp_date(e.control.value)), hint_text="1403/05/12"),
+            *([account_dropdown] if payable_accounts else [])
         ]), 
         actions=[
             ft.TextButton('انصراف', on_click=(lambda e: set_form_open(False))), 
@@ -107,6 +128,10 @@ def ExpensesScreen():
             display_date = jdatetime.date.fromgregorian(date=g_date).strftime("%Y/%m/%d")
         except:
             display_date = item.date
+        account = next(
+            (account for account in state.accounts if account.id == item.account_id),
+            None,
+        )
 
         rows.append(
             ft.Container(
@@ -117,7 +142,17 @@ def ExpensesScreen():
                     ft.Icon(ft.Icons.MONEY_OFF, color=ft.Colors.ERROR), 
                     ft.Column(expand=True, spacing=theme.Space.XS, controls=[
                         ft.Text(item.title, weight=ft.FontWeight.W_600), 
-                        ft.Text(f"تاریخ: {display_date}", color=ft.Colors.ON_SURFACE_VARIANT)
+                        ft.Text(f"تاریخ: {display_date}", color=ft.Colors.ON_SURFACE_VARIANT),
+                        *(
+                            [
+                                ft.Text(
+                                    f'پرداخت از: {account.owner_name or account.kind}',
+                                    color=ft.Colors.ON_SURFACE_VARIANT,
+                                    size=12,
+                                )
+                            ]
+                            if account else []
+                        )
                     ]), 
                     ft.Text(money(item.amount), color=ft.Colors.ERROR, weight=ft.FontWeight.BOLD),
                     ft.IconButton(ft.Icons.EDIT, tooltip='ویرایش', on_click=(lambda e, item=item: begin_edit(item))), 

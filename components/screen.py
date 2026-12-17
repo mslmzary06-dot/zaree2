@@ -20,6 +20,15 @@ TABS = [
     Tab('/expenses', 'هزینه‌ها', ft.Icons.MONEY_OFF) # <--- تب جدید
 ]
 
+MENU_ROUTES = [
+    ('/accounts', 'حساب‌ها'),
+    ('/capital', 'مدیریت سرمایه'),
+    ('/backup', 'پشتیبان‌گیری'),
+    ('/advertising', 'تبلیغات'),
+    ('/sales-rules', 'قوانین فروش'),
+    ('/invoice-message', 'پیام فاکتور'),
+]
+
 @ft.component
 def Screen(title, body, *, tab=None):
     page = ft.context.page
@@ -30,6 +39,18 @@ def Screen(title, body, *, tab=None):
     def navigate(e):
         # هدایت به مسیر تب انتخاب شده
         page.navigate(TABS[e.control.selected_index].path)
+
+    menu = ft.PopupMenuButton(
+        icon=ft.Icons.MENU,
+        tooltip='سایر بخش‌ها',
+        items=[
+            ft.PopupMenuItem(
+                content=label,
+                on_click=lambda e, path=path: page.navigate(path),
+            )
+            for path, label in MENU_ROUTES
+        ],
+    )
 
     content = ft.SafeArea(
         expand=True, 
@@ -46,7 +67,11 @@ def Screen(title, body, *, tab=None):
         route=tab or '/',
         padding=0,
         spacing=0,
-        appbar=ft.AppBar(title=ft.Text(title), center_title=False),
+        appbar=ft.AppBar(
+            title=ft.Text(title),
+            center_title=False,
+            actions=[menu],
+        ),
         navigation_bar=ft.NavigationBar(
             selected_index=tab_index,
             destinations=[

@@ -15,6 +15,7 @@ class Product:
     buy_price: float
     profit_percent: float = 0.0
     suggested_price: float = 0.0
+    purchase_account_id: str | None = None
 
 @dataclass(frozen=True)
 class Customer:
@@ -22,6 +23,7 @@ class Customer:
     sub_id: int
     name: str
     phone: str
+    promotion_count: int = 0
 
 @dataclass(frozen=True)
 class Sale:
@@ -40,6 +42,11 @@ class Sale:
     discount_percent: float = 0.0
     discount_amount: float = 0.0
     profit: float = 0.0
+    payment_type: str = 'cash'
+    payment_account_id: str | None = None
+    promotion_discount_percent: float = 0.0
+    promotion_rule_id: str | None = None
+    customer_purchase_number: int = 0
 
 @dataclass(frozen=True)
 class Expense:
@@ -47,6 +54,39 @@ class Expense:
     title: str
     amount: float
     date: str
+    account_id: str | None = None
+
+@dataclass(frozen=True)
+class Account:
+    id: str
+    kind: str
+    created_date: str
+    owner_name: str = ''
+    opening_balance: float = 0.0
+    account_number: str = ''
+    card_number: str = ''
+    iban: str = ''
+    description: str = ''
+    credit_type: str = ''
+
+@dataclass(frozen=True)
+class CapitalEntry:
+    id: str
+    date: str
+    account_id: str
+    account_name: str
+    direction: str
+    amount: float
+    entry_type: str
+    person: str = ''
+    description: str = ''
+    reference_id: str = ''
+
+@dataclass(frozen=True)
+class PromotionRule:
+    id: str
+    purchase_count: int
+    discount_percent: float
 
 def invoice_key(sale):
     return sale.invoice_id or sale.id

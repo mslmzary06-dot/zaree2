@@ -9,6 +9,12 @@ from views.home import HomeScreen
 from views.products import ProductsScreen
 from views.sales import SalesScreen
 from views.expenses import ExpensesScreen # اضافه شد
+from views.accounts import AccountsScreen
+from views.advertising import AdvertisingScreen
+from views.backup import BackupScreen
+from views.capital import CapitalScreen
+from views.invoice_message import InvoiceMessageScreen
+from views.sales_rules import SalesRulesScreen
 
 ROUTES = [
     ft.Route(component=HomeScreen),
@@ -16,7 +22,13 @@ ROUTES = [
     ft.Route(path='/products', component=ProductsScreen),
     ft.Route(path='/customers', component=CustomersScreen),
     ft.Route(path='/sales', component=SalesScreen),
-    ft.Route(path='/expenses', component=ExpensesScreen) # روت جدید برای هزینه‌ها
+    ft.Route(path='/expenses', component=ExpensesScreen), # روت جدید برای هزینه‌ها
+    ft.Route(path='/accounts', component=AccountsScreen),
+    ft.Route(path='/capital', component=CapitalScreen),
+    ft.Route(path='/backup', component=BackupScreen),
+    ft.Route(path='/advertising', component=AdvertisingScreen),
+    ft.Route(path='/sales-rules', component=SalesRulesScreen),
+    ft.Route(path='/invoice-message', component=InvoiceMessageScreen),
 ]
 
 @ft.component

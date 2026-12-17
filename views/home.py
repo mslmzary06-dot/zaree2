@@ -51,6 +51,15 @@ def HomeScreen():
     profit_percent = (gross_profit / costs * 100.0) if costs > 0 else 0.0
     
     stock_investment = sum(p.qty * p.buy_price for p in state.products)
+    total_capital = state.total_capital()
+    account_balance_rows = [
+        ft.Text(
+            f"• {account.owner_name or account.kind}: "
+            f"{money(state.account_balance(account.id))}",
+            color=ft.Colors.ON_SURFACE_VARIANT,
+        )
+        for account in state.accounts
+    ]
     
     selected_expenses = [e for e in state.expenses if start <= e.date <= now.isoformat()]
     total_expenses = sum(e.amount for e in selected_expenses)
@@ -235,6 +244,12 @@ def HomeScreen():
                 ft.Text(f"• کل تخفیف مشتری‌ها: {money(total_discount)}", color=ft.Colors.ERROR),
                 ft.Text(f"• سود خالص پس از هزینه‌ها: {money(net_profit)}", weight=ft.FontWeight.BOLD),
             ]),
+            ft.Divider(height=1),
+            ft.Text(f'سرمایهٔ نقدی و بانکی کل: {money(total_capital)}', weight=ft.FontWeight.BOLD),
+            *(account_balance_rows or [ft.Text('حسابی ثبت نشده است.', color=ft.Colors.ON_SURFACE_VARIANT)]),
+            ft.Text(f'ارزش بهای خرید کالاهای موجود: {money(stock_investment)}'),
+            ft.Text(f'بهای تمام‌شدهٔ کالاهای فروخته‌شده: {money(costs)}'),
+            ft.Text(f'هزینه‌های جاری ثبت‌شده: {money(total_expenses)}'),
             ft.Divider(height=1),
             ft.Text('کالاهای فروخته‌شده در این بازه (بر اساس مقدار):', weight=ft.FontWeight.BOLD),
             *(sold_rows if sold_rows else [ft.Text('در این بازه فروشی ثبت نشده است.', color=ft.Colors.ON_SURFACE_VARIANT)])
