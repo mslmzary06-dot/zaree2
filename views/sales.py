@@ -6,7 +6,7 @@ import jdatetime
 from components.feedback import run_action, show_message
 from components.screen import Screen
 from components.shop_ui import empty_message, money
-from models import Sale, invoice_key
+from models import Sale, account_label, invoice_key
 from state import StateContext
 
 def shamsi_date(value):
@@ -538,7 +538,7 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         options=[
             ft.DropdownOption(
                 key=account.id,
-                text=account.owner_name or 'حساب نقدی',
+                text=account_label(account),
             )
             for account in receiving_accounts
         ],
@@ -658,7 +658,7 @@ def RecentInvoices(sales, accounts, on_view, on_edit, on_delete):
         payment_text = (
             'اعتباری'
             if getattr(first, 'payment_type', 'cash') == 'credit'
-            else f'نقدی · {payment_account.owner_name or "حساب"}'
+            else account_label(payment_account)
             if payment_account
             else 'نقدی'
         )

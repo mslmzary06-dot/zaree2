@@ -3,6 +3,7 @@ import theme
 from components.feedback import run_action, show_message
 from components.screen import Screen
 from components.shop_ui import empty_message, money
+from models import account_label
 from state import StateContext
 
 @ft.component
@@ -117,7 +118,7 @@ def ProductsScreen():
         options=[
             ft.DropdownOption(
                 key=account.id,
-                text=account.owner_name or 'حساب نقدی',
+                text=account_label(account),
             )
             for account in purchase_accounts
         ],

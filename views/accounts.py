@@ -217,9 +217,9 @@ def AccountsScreen():
                         ft.Column(
                             expand=True,
                             controls=[
-                                ft.Text('سرمایهٔ نقدی و بانکی کل'),
+                                ft.Text('جمع موجودی حساب‌ها'),
                                 ft.Text(
-                                    money(state.total_capital()),
+                                    money(state.total_account_balances()),
                                     size=24,
                                     weight=ft.FontWeight.BOLD,
                                     color=ft.Colors.PRIMARY,

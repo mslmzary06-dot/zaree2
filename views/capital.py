@@ -5,6 +5,7 @@ import theme
 from components.feedback import run_action, show_message
 from components.screen import Screen
 from components.shop_ui import empty_message, money
+from models import account_label
 from state import StateContext
 
 
@@ -80,7 +81,7 @@ def CapitalScreen():
         options=[
             ft.DropdownOption(
                 key=account.id,
-                text=account.owner_name or account.kind,
+                text=account_label(account),
             )
             for account in state.accounts
         ],
@@ -133,7 +134,7 @@ def CapitalScreen():
             bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
             content=ft.Row(
                 controls=[
-                    ft.Text(account.owner_name or account.kind, expand=True),
+                    ft.Text(account_label(account), expand=True),
                     ft.Text(
                         money(state.account_balance(account.id)),
                         weight=ft.FontWeight.BOLD,
@@ -209,8 +210,8 @@ def CapitalScreen():
                         ft.Column(
                             expand=True,
                             controls=[
-                                ft.Text('ماندهٔ نقدی و بانکی کل'),
-                                ft.Text(money(state.total_capital()), size=24, weight=ft.FontWeight.BOLD, color=ft.Colors.PRIMARY),
+                                ft.Text('جمع موجودی حساب‌ها'),
+                                ft.Text(money(state.total_account_balances()), size=24, weight=ft.FontWeight.BOLD, color=ft.Colors.PRIMARY),
                             ],
                         ),
                         ft.FilledButton('ثبت واریز / برداشت', icon=ft.Icons.SWAP_VERT, on_click=lambda e: begin_edit()),

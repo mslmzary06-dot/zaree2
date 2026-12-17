@@ -1,6 +1,6 @@
 import unittest
 
-from models import Category, Customer, Product, Sale
+from models import Account, Category, Customer, Product, Sale, account_label
 from state import AppState
 
 
@@ -16,6 +16,30 @@ class MemoryStorage:
 
 
 class FinancialStateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_total_capital_includes_account_kinds_and_remaining_inventory(self):
+        app = AppState(MemoryStorage())
+        app.accounts = [
+            Account('cash', 'cash', '2026-12-17', 'مسلم زارعی', 500),
+            Account('bank', 'bank', '2026-12-17', 'مسلم زارعی', 1000),
+            Account(
+                'credit', 'credit', '2026-12-17', 'مسلم زارعی',
+                credit_type='check',
+            ),
+        ]
+        app.products = [
+            Product('product', 'کالا', 'category', 'عدد', 3, 200),
+        ]
+
+        self.assertEqual(app.total_account_balances(), 1500)
+        self.assertEqual(app.total_inventory_value(), 600)
+        self.assertEqual(app.total_capital(), 2100)
+        self.assertEqual(account_label(app.accounts[0]), 'مسلم زارعی · نقدی')
+        self.assertEqual(account_label(app.accounts[1]), 'مسلم زارعی · بانکی')
+        self.assertEqual(
+            account_label(app.accounts[2]),
+            'مسلم زارعی · اعتباری (چک)',
+        )
+
     async def test_purchase_expense_sale_and_deletion_keep_balances_consistent(self):
         app = AppState(MemoryStorage())
         await app.save_account(
@@ -45,6 +69,8 @@ class FinancialStateTests(unittest.IsolatedAsyncioTestCase):
             customer_id, [line], first_invoice, 'cash', account_id
         )
         self.assertEqual(app.account_balance(account_id), 10000)
+        self.assertEqual(app.total_inventory_value(), 1000)
+        self.assertEqual(app.total_capital(), 11000)
         self.assertEqual(app.customers[0].promotion_count, 1)
 
         rule = app.eligible_promotion(customer_id)
@@ -65,6 +91,8 @@ class FinancialStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(discounted.customer_purchase_number, 2)
         self.assertEqual(app.customers[0].promotion_count, 0)
         self.assertEqual(app.account_balance(account_id), 11800)
+        self.assertEqual(app.total_inventory_value(), 0)
+        self.assertEqual(app.total_capital(), 11800)
 
         await app.delete_invoice(second_invoice)
         self.assertEqual(app.account_balance(account_id), 10000)

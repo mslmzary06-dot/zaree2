@@ -6,7 +6,7 @@ import jdatetime
 from components.feedback import show_message
 from components.screen import Screen
 from components.shop_ui import empty_message, metric_card, money
-from models import invoice_key
+from models import account_label, invoice_key
 from state import StateContext
 
 log = logging.getLogger(__name__)
@@ -50,11 +50,12 @@ def HomeScreen():
     gross_profit = revenue - costs
     profit_percent = (gross_profit / costs * 100.0) if costs > 0 else 0.0
     
-    stock_investment = sum(p.qty * p.buy_price for p in state.products)
+    stock_investment = state.total_inventory_value()
+    account_capital = state.total_account_balances()
     total_capital = state.total_capital()
     account_balance_rows = [
         ft.Text(
-            f"• {account.owner_name or account.kind}: "
+            f"• {account_label(account)}: "
             f"{money(state.account_balance(account.id))}",
             color=ft.Colors.ON_SURFACE_VARIANT,
         )
@@ -63,6 +64,7 @@ def HomeScreen():
     
     selected_expenses = [e for e in state.expenses if start <= e.date <= now.isoformat()]
     total_expenses = sum(e.amount for e in selected_expenses)
+    total_costs = costs + total_expenses
     net_profit = gross_profit - total_expenses
     
     invoice_count = len({invoice_key(s) for s in sales})
@@ -119,6 +121,7 @@ def HomeScreen():
             'gross': gross,
             'gross_pct': gross_pct,
             'expenses': period_expenses,
+            'total_costs': cost + period_expenses,
             'net': net,
         })
 
@@ -144,6 +147,7 @@ def HomeScreen():
                     ft.Text(f"بهای تمام شده کالا: {money(r['cost'])}"),
                     ft.Text(f"سود ناخالص: {money(r['gross'])} (درصد سود: {r['gross_pct']:g}%)", color=ft.Colors.PRIMARY, weight=ft.FontWeight.BOLD),
                     ft.Text(f"هزینه‌های جاری: {money(r['expenses'])}", color=ft.Colors.ERROR),
+                    ft.Text(f"کل هزینه‌ها (کالاهای فروش‌رفته و جاری): {money(r['total_costs'])}", color=ft.Colors.ERROR, weight=ft.FontWeight.BOLD),
                     ft.Divider(),
                     ft.Text(f"سود خالص: {money(r['net'])}", weight=ft.FontWeight.BOLD, color=ft.Colors.PRIMARY, size=16),
                 ])
@@ -198,8 +202,9 @@ def HomeScreen():
             metric_card('هزینهٔ کالا (بهای تمام‌شده)', money(costs), ft.Icons.SHOPPING_BAG, ft.Colors.SECONDARY), 
             metric_card(f'سود ناخالص ({profit_percent:g}%)', money(gross_profit), ft.Icons.TRENDING_UP, ft.Colors.PRIMARY), 
             metric_card('هزینه‌های جاری', money(total_expenses), ft.Icons.MONEY_OFF, ft.Colors.ERROR), 
+            metric_card('کل هزینه‌ها', money(total_costs), ft.Icons.RECEIPT_LONG, ft.Colors.ERROR),
             metric_card('سود خالص', money(net_profit), ft.Icons.ACCOUNT_BALANCE, ft.Colors.PRIMARY), 
-            metric_card('سرمایهٔ موجودی', money(stock_investment), ft.Icons.ACCOUNT_BALANCE_WALLET, ft.Colors.SECONDARY), 
+            metric_card('سرمایهٔ کل (حساب‌ها و کالاها)', money(total_capital), ft.Icons.ACCOUNT_BALANCE_WALLET, ft.Colors.SECONDARY),
             metric_card('تعداد فاکتورها', str(invoice_count), ft.Icons.RECEIPT_LONG, ft.Colors.SECONDARY),
             metric_card('تعداد کالاها', str(len(state.products)), ft.Icons.INVENTORY_2, ft.Colors.ON_SURFACE_VARIANT),
         ]
@@ -245,11 +250,13 @@ def HomeScreen():
                 ft.Text(f"• سود خالص پس از هزینه‌ها: {money(net_profit)}", weight=ft.FontWeight.BOLD),
             ]),
             ft.Divider(height=1),
-            ft.Text(f'سرمایهٔ نقدی و بانکی کل: {money(total_capital)}', weight=ft.FontWeight.BOLD),
+            ft.Text(f'جمع موجودی حساب‌ها: {money(account_capital)}', weight=ft.FontWeight.BOLD),
             *(account_balance_rows or [ft.Text('حسابی ثبت نشده است.', color=ft.Colors.ON_SURFACE_VARIANT)]),
             ft.Text(f'ارزش بهای خرید کالاهای موجود: {money(stock_investment)}'),
             ft.Text(f'بهای تمام‌شدهٔ کالاهای فروخته‌شده: {money(costs)}'),
             ft.Text(f'هزینه‌های جاری ثبت‌شده: {money(total_expenses)}'),
+            ft.Text(f'کل هزینه‌ها (کالاهای فروش‌رفته و جاری): {money(total_costs)}', weight=ft.FontWeight.BOLD, color=ft.Colors.ERROR),
+            ft.Text(f'جمع کل سرمایه (حساب‌ها + کالاهای موجود): {money(total_capital)}', weight=ft.FontWeight.BOLD, color=ft.Colors.PRIMARY),
             ft.Divider(height=1),
             ft.Text('کالاهای فروخته‌شده در این بازه (بر اساس مقدار):', weight=ft.FontWeight.BOLD),
             *(sold_rows if sold_rows else [ft.Text('در این بازه فروشی ثبت نشده است.', color=ft.Colors.ON_SURFACE_VARIANT)])

@@ -31,8 +31,8 @@ jobs:
       - name: Build APK (64-bit)
         run: |
           flet build apk --arch arm64-v8a --yes \
-            --build-number 2 \
-            --build-version 1.0.2 \
+            --build-number 3 \
+            --build-version 1.0.3 \
             --android-signing-key-store "${{ github.workspace }}/android/signing/zarei-release.jks" \
             --android-signing-key-store-password ZareiShop2026Release \
             --android-signing-key-password ZareiShop2026Release \

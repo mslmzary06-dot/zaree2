@@ -178,12 +178,17 @@ class AppState:
                 balance += entry.amount if entry.direction == 'in' else -entry.amount
         return balance
 
-    def total_capital(self):
+    def total_account_balances(self):
         return sum(
             self.account_balance(account.id)
             for account in self.accounts
-            if account.kind != 'credit'
         )
+
+    def total_inventory_value(self):
+        return sum(product.qty * product.buy_price for product in self.products)
+
+    def total_capital(self):
+        return self.total_account_balances() + self.total_inventory_value()
 
     def eligible_promotion(self, customer_id):
         customer = next((x for x in self.customers if x.id == customer_id), None)

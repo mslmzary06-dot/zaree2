@@ -5,6 +5,7 @@ from datetime import date
 from components.feedback import run_action, show_message
 from components.screen import Screen
 from components.shop_ui import empty_message, money
+from models import account_label
 from state import StateContext
 
 @ft.component
@@ -82,7 +83,7 @@ def ExpensesScreen():
         options=[
             ft.DropdownOption(
                 key=item.id,
-                text=item.owner_name or item.kind,
+                text=account_label(item),
             )
             for item in payable_accounts
         ],
@@ -146,7 +147,7 @@ def ExpensesScreen():
                         *(
                             [
                                 ft.Text(
-                                    f'پرداخت از: {account.owner_name or account.kind}',
+                                    f'پرداخت از: {account_label(account)}',
                                     color=ft.Colors.ON_SURFACE_VARIANT,
                                     size=12,
                                 )

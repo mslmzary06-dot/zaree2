@@ -69,6 +69,23 @@ class Account:
     description: str = ''
     credit_type: str = ''
 
+
+def account_label(account):
+    kind_label = {
+        'cash': 'نقدی',
+        'bank': 'بانکی',
+        'credit': 'اعتباری',
+    }.get(account.kind, account.kind)
+    if account.kind == 'credit' and account.credit_type:
+        credit_label = {
+            'check': 'چک',
+            'credit': 'نسیه',
+        }.get(account.credit_type, account.credit_type)
+        kind_label = f'{kind_label} ({credit_label})'
+    owner = account.owner_name.strip() or 'حساب'
+    return f'{owner} · {kind_label}'
+
+
 @dataclass(frozen=True)
 class CapitalEntry:
     id: str
