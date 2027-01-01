@@ -19,6 +19,22 @@ def shamsi_date(value):
     except Exception:
         return str(value)
 
+def _check_date_to_shamsi(value):
+    try:
+        return jdatetime.date.fromgregorian(
+            date=date.fromisoformat(value)
+        ).strftime('%Y/%m/%d')
+    except ValueError:
+        return value
+
+def _check_date_to_iso(value):
+    parts = value.replace('-', '/').split('/')
+    if len(parts) != 3:
+        raise ValueError('فرمت تاریخ چک باید مثل 1405/01/01 باشد')
+    return jdatetime.date(
+        int(parts[0]), int(parts[1]), int(parts[2])
+    ).togregorian().isoformat()
+
 def to_persian_digits(value):
     return str(value or '').translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))
 
@@ -278,7 +294,11 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                 getattr(first, 'payment_account_id', None) or ''
             )
             set_check_number(getattr(first, 'check_number', '') or '')
-            set_check_due_date(getattr(first, 'check_due_date', '') or '')
+            set_check_due_date(
+                _check_date_to_shamsi(
+                    getattr(first, 'check_due_date', '') or ''
+                )
+            )
             
             loaded_cart = []
             for s in editing_lines:
@@ -401,6 +421,14 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
             return
             
         if editing_id:
+            try:
+                due_date = (
+                    _check_date_to_iso(check_due_date)
+                    if payment_type == 'check' else ''
+                )
+            except ValueError:
+                show_message('تاریخ سررسید چک را به شکل شمسی وارد کنید')
+                return
             if await run_action(
                 state.update_invoice(
                     editing_id,
@@ -409,7 +437,7 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                     payment_type,
                     payment_account_id or None,
                     check_number,
-                    check_due_date,
+                    due_date,
                 )
             ):
                 on_prepared(None)
@@ -419,6 +447,14 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                 if on_cancel_edit:
                     on_cancel_edit()
         else:
+            try:
+                due_date = (
+                    _check_date_to_iso(check_due_date)
+                    if payment_type == 'check' else ''
+                )
+            except ValueError:
+                show_message('تاریخ سررسید چک را به شکل شمسی وارد کنید')
+                return
             invoice_id = uuid.uuid4().hex
             if await run_action(
                 state.record_invoice(
@@ -429,7 +465,7 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                     payment_account_id or None,
                     promotion_rule_id,
                     check_number,
-                    check_due_date,
+                    due_date,
                 )
             ):
                 on_prepared([sale for sale in state.sales if invoice_key(sale) == invoice_id])
@@ -534,14 +570,12 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         ],
         on_select=lambda e: (
             set_payment_type(e.control.value or 'cash'),
-            set_payment_account_id(
-                payment_account_id if e.control.value == 'cash' else ''
-            ),
+            set_payment_account_id(''),
+            set_check_number(''),
+            set_check_due_date(''),
         ),
     )
-    receiving_accounts = [
-        account for account in state.accounts if account.kind in {'cash', 'bank'}
-    ]
+    receiving_accounts = state.payment_accounts(payment_type)
     payment_account_input = ft.Dropdown(
         label='واریز وجه به حساب',
         value=payment_account_id or None,
@@ -600,9 +634,9 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                         on_change=lambda e: set_check_number(e.control.value),
                     ),
                     ft.TextField(
-                        label='تاریخ سررسید چک (میلادی)',
+                        label='تاریخ سررسید چک (شمسی)',
                         value=check_due_date,
-                        hint_text='2027-01-10',
+                        hint_text='1405/01/01',
                         on_change=lambda e: set_check_due_date(e.control.value),
                     ),
                 ])
@@ -611,7 +645,7 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         ),
         *(
             [payment_account_input]
-            if payment_type == 'cash' and receiving_accounts else []
+            if payment_type in {'cash', 'bank'} and receiving_accounts else []
         ),
         product_input,
         ft.Row(wrap=True, controls=[
@@ -652,7 +686,7 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                 (not cart)
                 or (not customer)
                 or (
-                    payment_type == 'cash'
+                    payment_type in {'cash', 'bank'}
                     and bool(receiving_accounts)
                     and not payment_account_id
                 )

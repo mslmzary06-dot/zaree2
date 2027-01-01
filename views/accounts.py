@@ -79,7 +79,7 @@ def AccountsScreen():
                 card_number.strip(),
                 iban.strip(),
                 description.strip(),
-                credit_type if kind == 'credit' else '',
+                '',
                 editing_id,
             )
         ):

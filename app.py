@@ -5,6 +5,7 @@ from state import AppState, StateContext
 from storage import Storage
 from views.categories import CategoriesScreen
 from views.customers import CustomersScreen
+from views.debts import DebtManagementScreen
 from views.home import HomeScreen
 from views.products import ProductsScreen
 from views.sales import SalesScreen
@@ -23,6 +24,7 @@ ROUTES = [
     ft.Route(path='/customers', component=CustomersScreen),
     ft.Route(path='/sales', component=SalesScreen),
     ft.Route(path='/expenses', component=ExpensesScreen), # روت جدید برای هزینه‌ها
+    ft.Route(path='/debts', component=DebtManagementScreen),
     ft.Route(path='/accounts', component=AccountsScreen),
     ft.Route(path='/capital', component=CapitalScreen),
     ft.Route(path='/backup', component=BackupScreen),

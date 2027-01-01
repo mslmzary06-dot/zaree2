@@ -19,6 +19,9 @@ class Product:
     purchase_payment_type: str = 'cash'
     purchase_check_number: str = ''
     purchase_check_due_date: str = ''
+    image_url: str = ''
+    image_page_url: str = ''
+    image_credit: str = ''
 
 @dataclass(frozen=True)
 class Customer:
@@ -61,6 +64,10 @@ class Expense:
     amount: float
     date: str
     account_id: str | None = None
+    payment_type: str = 'cash'
+    check_number: str = ''
+    check_due_date: str = ''
+    person_name: str = ''
 
 @dataclass(frozen=True)
 class Account:
@@ -82,7 +89,7 @@ def account_label(account):
         'cash': 'نقدی',
         'bank': 'بانکی',
         'check': 'چکی',
-        'credit': 'اعتباری',
+        'credit': 'نسیه' if not account.credit_type else 'اعتباری',
     }.get(account.kind, account.kind)
     if account.kind == 'credit' and account.credit_type:
         credit_label = {
@@ -122,6 +129,44 @@ class InventoryMovement:
     kind: str
     qty: float
     date: str
+    description: str = ''
+    unit_cost: float = 0.0
+
+@dataclass(frozen=True)
+class ProductPurchase:
+    id: str
+    product_id: str
+    product_name: str
+    qty: float
+    unit_cost: float
+    date: str
+    payment_type: str
+    account_id: str | None = None
+    person_name: str = ''
+    check_number: str = ''
+    check_due_date: str = ''
+
+@dataclass(frozen=True)
+class Debt:
+    id: str
+    direction: str
+    source_type: str
+    source_id: str
+    person_name: str
+    description: str
+    amount: float
+    payment_type: str
+    date: str
+    check_number: str = ''
+    check_due_date: str = ''
+
+@dataclass(frozen=True)
+class DebtPayment:
+    id: str
+    debt_id: str
+    date: str
+    amount: float
+    account_id: str
     description: str = ''
 
 def invoice_key(sale):

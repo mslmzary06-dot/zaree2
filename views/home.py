@@ -18,6 +18,15 @@ def _get_buy_price(sale, products):
     prod = next((p for p in products if p.id == sale.product_id), None)
     return prod.buy_price if prod else 0.0
 
+
+def _shamsi_date(value):
+    try:
+        return jdatetime.date.fromgregorian(
+            date=date.fromisoformat(value)
+        ).strftime('%Y/%m/%d')
+    except ValueError:
+        return value
+
 @ft.component
 def HomeScreen():
     state = ft.use_context(StateContext)
@@ -308,9 +317,53 @@ def HomeScreen():
         ])
     )
 
+    upcoming_checks = state.upcoming_checks(1)
+    check_reminder_card = ft.Container(
+        padding=theme.Space.L,
+        border_radius=theme.Radius.M,
+        bgcolor=ft.Colors.ERROR_CONTAINER,
+        content=ft.Column(
+            spacing=theme.Space.S,
+            controls=[
+                ft.Row(
+                    controls=[
+                        ft.Icon(ft.Icons.NOTIFICATIONS_ACTIVE),
+                        ft.Text(
+                            'یادآوری چک‌های نزدیک سررسید',
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                    ]
+                ),
+                *[
+                    ft.Text(
+                        f'{debt.person_name} · چک {debt.check_number} · '
+                        f'سررسید {_shamsi_date(debt.check_due_date)} · '
+                        f'مانده {money(state.debt_remaining(debt))}'
+                    )
+                    for debt in upcoming_checks
+                ],
+                ft.OutlinedButton(
+                    'مدیریت بدهی‌ها',
+                    icon=ft.Icons.PAYMENTS,
+                    on_click=lambda e: ft.context.page.navigate('/debts'),
+                ),
+            ],
+        ),
+    )
+
     controls = [
         period_bar,
         metrics_row,
+        ft.Row(
+            alignment=ft.MainAxisAlignment.END,
+            controls=[
+                ft.OutlinedButton(
+                    'مشاهده و تسویهٔ بدهی‌ها',
+                    icon=ft.Icons.PAYMENTS,
+                    on_click=lambda e: ft.context.page.navigate('/debts'),
+                )
+            ],
+        ),
         ft.Row(
             alignment=ft.MainAxisAlignment.END,
             controls=[
@@ -322,8 +375,10 @@ def HomeScreen():
             ],
         ),
         report_screenshot,
-        inventory_status
+        inventory_status,
     ]
+    if upcoming_checks:
+        controls.insert(0, check_reminder_card)
     
     if not state.customers and not state.products:
         controls.insert(0, empty_message(ft.Icons.DASHBOARD, 'آمادهٔ شروع', 'برای آغاز، از منوی پایین دسته‌بندی، کالا و مشتری ثبت کنید.'))

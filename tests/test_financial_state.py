@@ -1,4 +1,5 @@
 import unittest
+from datetime import date, timedelta
 
 from models import Account, Category, Customer, Product, Sale, account_label
 from state import AppState
@@ -38,6 +39,14 @@ class FinancialStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             account_label(app.accounts[2]),
             'مسلم زارعی · اعتباری (چک)',
+        )
+        self.assertEqual(
+            account_label(Account('credit-new', 'credit', '2026-12-17')),
+            'حساب · نسیه',
+        )
+        self.assertEqual(
+            account_label(Account('check-new', 'check', '2026-12-17')),
+            'حساب · چکی',
         )
 
     async def test_purchase_expense_sale_and_deletion_keep_balances_consistent(self):
@@ -196,6 +205,116 @@ class FinancialStateTests(unittest.IsolatedAsyncioTestCase):
             Customer('customer', 1, 'مشتری', '09120000000', 5)
         ]
         self.assertIsNotNone(app.eligible_promotion('customer', 6000))
+
+    async def test_customer_promotion_opt_out_is_respected(self):
+        app = AppState(MemoryStorage())
+        await app.save_customer(
+            1, 'مشتری', '09120000000',
+            promotion_disabled=True,
+        )
+        await app.save_promotion_rule(1, 10)
+        self.assertIsNone(app.eligible_promotion(app.customers[0].id, 10000))
+
+    async def test_credit_sale_partial_and_full_settlement_updates_cash_and_dashboard(self):
+        app = AppState(MemoryStorage())
+        await app.save_account('cash', '2026-12-17', 'صندوق', 10000)
+        await app.save_category('خوراکی')
+        await app.save_product(
+            'نان', app.categories[0].id, 'عدد', 3, 1000,
+            purchase_account_id=app.accounts[0].id,
+        )
+        await app.save_customer(1, 'مشتری', '09120000000')
+        await app.record_invoice(
+            app.customers[0].id,
+            [{
+                'product_id': app.products[0].id,
+                'qty': 1,
+                'sell_price': 3000,
+            }],
+            'credit-invoice',
+            'credit',
+        )
+        debt = app.open_debts('receivable', 'credit')[0]
+        self.assertEqual(app.receivable_credit(), 3000)
+        await app.record_debt_payment(
+            debt.id, 1000, app.accounts[0].id, '2026-12-18'
+        )
+        self.assertEqual(app.debt_remaining(debt), 2000)
+        self.assertEqual(app.account_balance(app.accounts[0].id), 8000)
+        await app.record_debt_payment(
+            debt.id, 2000, app.accounts[0].id, '2026-12-19'
+        )
+        self.assertEqual(app.debt_total('receivable'), 0)
+        self.assertEqual(app.account_balance(app.accounts[0].id), 10000)
+        self.assertEqual(len(app.debt_payments), 2)
+
+    async def test_check_and_credit_product_and_expense_debts_can_be_settled(self):
+        app = AppState(MemoryStorage())
+        await app.save_account('cash', '2026-12-17', 'صندوق', 10000)
+        await app.save_category('خوراکی')
+        due_date = (date.today() + timedelta(days=1)).isoformat()
+        await app.save_product(
+            'پسته', app.categories[0].id, 'کیلوگرم', 2, 2000,
+            purchase_payment_type='check',
+            purchase_check_number='CHK-123',
+            purchase_check_due_date=due_date,
+            purchase_person_name='فروشنده',
+        )
+        product_debt = app.open_debts('payable', 'check')[0]
+        self.assertEqual(product_debt.amount, 4000)
+        self.assertEqual(product_debt.check_number, 'CHK-123')
+        self.assertEqual(len(app.upcoming_checks(1)), 1)
+
+        await app.save_expense(
+            'هزینهٔ باربری', 1500, date.today().isoformat(),
+            payment_type='credit', person_name='باربری',
+        )
+        expense_debt = next(
+            debt for debt in app.open_debts('payable', 'credit')
+            if debt.person_name == 'باربری'
+        )
+        await app.record_debt_payment(
+            product_debt.id, 1000, app.accounts[0].id, date.today().isoformat()
+        )
+        self.assertEqual(app.debt_remaining(product_debt), 3000)
+        self.assertEqual(app.payable_checks(), 3000)
+        self.assertEqual(app.payable_credit(), 1500)
+
+    async def test_legacy_credit_obligations_migrate_once_and_backup_round_trips(self):
+        storage = MemoryStorage()
+        storage.data = {
+            'products': [{
+                'id': 'product', 'name': 'کالا', 'category_id': 'cat',
+                'unit': 'عدد', 'qty': 2, 'buy_price': 100,
+                'purchase_payment_type': 'credit',
+            }],
+            'sales': [{
+                'id': 'sale', 'product_id': 'product',
+                'customer_id': 'customer', 'product_name': 'کالا',
+                'customer_name': 'مشتری', 'qty': 1, 'unit': 'عدد',
+                'sell_price': 200, 'total': 200, 'date': '2026-12-17',
+                'payment_type': 'credit',
+            }],
+            'customers': [{
+                'id': 'customer', 'sub_id': 1, 'name': 'مشتری',
+                'phone': '09120000000',
+            }],
+            'invoice_message': 'پیام قبلی',
+            'advertisement_text': 'تبلیغ قبلی',
+        }
+        app = AppState(storage)
+        await app.load()
+        self.assertEqual(app.receivable_credit(), 200)
+        self.assertEqual(app.payable_credit(), 200)
+        self.assertEqual(app.invoice_message, 'پیام قبلی')
+        self.assertEqual(app.advertisement_text, 'تبلیغ قبلی')
+        first_ids = {debt.id for debt in app.debts}
+        await app.load()
+        self.assertEqual({debt.id for debt in app.debts}, first_ids)
+        restored = AppState(MemoryStorage())
+        await restored.import_data(app.export_data())
+        self.assertEqual(restored.receivable_credit(), 200)
+        self.assertEqual(restored.payable_credit(), 200)
 
     async def test_outflow_cannot_overdraw_an_account(self):
         app = AppState(MemoryStorage())
