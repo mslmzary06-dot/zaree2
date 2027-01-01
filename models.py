@@ -16,6 +16,9 @@ class Product:
     profit_percent: float = 0.0
     suggested_price: float = 0.0
     purchase_account_id: str | None = None
+    purchase_payment_type: str = 'cash'
+    purchase_check_number: str = ''
+    purchase_check_due_date: str = ''
 
 @dataclass(frozen=True)
 class Customer:
@@ -24,6 +27,7 @@ class Customer:
     name: str
     phone: str
     promotion_count: int = 0
+    promotion_disabled: bool = False
 
 @dataclass(frozen=True)
 class Sale:
@@ -47,6 +51,8 @@ class Sale:
     promotion_discount_percent: float = 0.0
     promotion_rule_id: str | None = None
     customer_purchase_number: int = 0
+    check_number: str = ''
+    check_due_date: str = ''
 
 @dataclass(frozen=True)
 class Expense:
@@ -68,12 +74,14 @@ class Account:
     iban: str = ''
     description: str = ''
     credit_type: str = ''
+    name: str = ''
 
 
 def account_label(account):
     kind_label = {
         'cash': 'نقدی',
         'bank': 'بانکی',
+        'check': 'چکی',
         'credit': 'اعتباری',
     }.get(account.kind, account.kind)
     if account.kind == 'credit' and account.credit_type:
@@ -104,6 +112,17 @@ class PromotionRule:
     id: str
     purchase_count: int
     discount_percent: float
+    minimum_amount: float = 0.0
+    condition_type: str = 'count'
+
+@dataclass(frozen=True)
+class InventoryMovement:
+    id: str
+    product_id: str
+    kind: str
+    qty: float
+    date: str
+    description: str = ''
 
 def invoice_key(sale):
     return sale.invoice_id or sale.id

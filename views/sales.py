@@ -252,6 +252,8 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
     discount_percent, set_discount_percent = ft.use_state('')
     payment_type, set_payment_type = ft.use_state('cash')
     payment_account_id, set_payment_account_id = ft.use_state('')
+    check_number, set_check_number = ft.use_state('')
+    check_due_date, set_check_due_date = ft.use_state('')
     promotion_prompt, set_promotion_prompt = ft.use_state(None)
     cart, set_cart = ft.use_state([])
     editing_id, set_editing_id = ft.use_state(None)
@@ -275,6 +277,8 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
             set_payment_account_id(
                 getattr(first, 'payment_account_id', None) or ''
             )
+            set_check_number(getattr(first, 'check_number', '') or '')
+            set_check_due_date(getattr(first, 'check_due_date', '') or '')
             
             loaded_cart = []
             for s in editing_lines:
@@ -404,6 +408,8 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                     cart,
                     payment_type,
                     payment_account_id or None,
+                    check_number,
+                    check_due_date,
                 )
             ):
                 on_prepared(None)
@@ -422,6 +428,8 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                     payment_type,
                     payment_account_id or None,
                     promotion_rule_id,
+                    check_number,
+                    check_due_date,
                 )
             ):
                 on_prepared([sale for sale in state.sales if invoice_key(sale) == invoice_id])
@@ -435,7 +443,7 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         if editing_id:
             await save_invoice()
             return
-        rule = state.eligible_promotion(customer.id)
+        rule = state.eligible_promotion(customer.id, invoice_total)
         if rule:
             set_promotion_prompt(rule)
         else:
@@ -520,7 +528,9 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         value=payment_type,
         options=[
             ft.DropdownOption(key='cash', text='نقدی'),
-            ft.DropdownOption(key='credit', text='اعتباری'),
+            ft.DropdownOption(key='bank', text='بانکی'),
+            ft.DropdownOption(key='check', text='چکی'),
+            ft.DropdownOption(key='credit', text='نسیه'),
         ],
         on_select=lambda e: (
             set_payment_type(e.control.value or 'cash'),
@@ -530,7 +540,7 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         ),
     )
     receiving_accounts = [
-        account for account in state.accounts if account.kind != 'credit'
+        account for account in state.accounts if account.kind in {'cash', 'bank'}
     ]
     payment_account_input = ft.Dropdown(
         label='واریز وجه به حساب',
@@ -582,6 +592,24 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
         customer_result, 
         payment_type_input,
         *(
+            [
+                ft.Row(wrap=True, controls=[
+                    ft.TextField(
+                        label='شماره چک',
+                        value=check_number,
+                        on_change=lambda e: set_check_number(e.control.value),
+                    ),
+                    ft.TextField(
+                        label='تاریخ سررسید چک (میلادی)',
+                        value=check_due_date,
+                        hint_text='2027-01-10',
+                        on_change=lambda e: set_check_due_date(e.control.value),
+                    ),
+                ])
+            ]
+            if payment_type == 'check' else []
+        ),
+        *(
             [payment_account_input]
             if payment_type == 'cash' and receiving_accounts else []
         ),
@@ -628,6 +656,14 @@ def InvoiceComposer(on_prepared, editing_lines=None, on_cancel_edit=None):
                     and bool(receiving_accounts)
                     and not payment_account_id
                 )
+                or (
+                    payment_type == 'bank'
+                    and not payment_account_id
+                )
+                or (
+                    payment_type == 'check'
+                    and (not check_number or not check_due_date)
+                )
             )
         )
     ])
@@ -655,13 +691,19 @@ def RecentInvoices(sales, accounts, on_view, on_edit, on_delete):
             ),
             None,
         )
-        payment_text = (
-            'اعتباری'
-            if getattr(first, 'payment_type', 'cash') == 'credit'
-            else account_label(payment_account)
-            if payment_account
-            else 'نقدی'
-        )
+        payment_kind = getattr(first, 'payment_type', 'cash')
+        payment_text = {
+            'cash': 'نقدی',
+            'bank': 'بانکی',
+            'check': 'چکی',
+            'credit': 'نسیه',
+        }.get(payment_kind, 'نقدی')
+        if payment_kind in {'cash', 'bank'} and payment_account:
+            payment_text = account_label(payment_account)
+        if payment_kind == 'check':
+            check_no = getattr(first, 'check_number', '')
+            if check_no:
+                payment_text += f' · شماره {check_no}'
         
         rows.append(
             ft.Container(

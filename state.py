@@ -12,6 +12,7 @@ from models import (
     Category,
     Customer,
     Expense,
+    InventoryMovement,
     Product,
     PromotionRule,
     Sale,
@@ -35,6 +36,7 @@ class AppState:
         self.accounts = []
         self.capital_entries = []
         self.promotion_rules = []
+        self.inventory_movements = []
         self.invoice_message = ''
         self.advertisement_text = ''
         self.advertisement_product_ids = []
@@ -55,6 +57,9 @@ class AppState:
             ]
             self.promotion_rules = [
                 PromotionRule(**x) for x in data.get('promotion_rules', [])
+            ]
+            self.inventory_movements = [
+                InventoryMovement(**x) for x in data.get('inventory_movements', [])
             ]
             self.invoice_message = data.get('invoice_message', '')
             self.advertisement_text = data.get('advertisement_text', '')
@@ -91,6 +96,8 @@ class AppState:
             'accounts': [asdict(x) for x in self.accounts],
             'capital_entries': [asdict(x) for x in self.capital_entries],
             'promotion_rules': [asdict(x) for x in self.promotion_rules],
+            'inventory_movements': [asdict(x) for x in self.inventory_movements],
+            'inventory_movements': [asdict(x) for x in self.inventory_movements],
             'invoice_message': self.invoice_message,
             'advertisement_text': self.advertisement_text,
             'advertisement_product_ids': self.advertisement_product_ids,
@@ -133,6 +140,9 @@ class AppState:
         promotion_rules = [
             PromotionRule(**x) for x in data.get('promotion_rules', [])
         ]
+        inventory_movements = [
+            InventoryMovement(**x) for x in data.get('inventory_movements', [])
+        ]
 
         previous_data = self.export_data()['data']
         self.categories = categories
@@ -143,6 +153,7 @@ class AppState:
         self.accounts = accounts
         self.capital_entries = capital_entries
         self.promotion_rules = promotion_rules
+        self.inventory_movements = inventory_movements
         self.invoice_message = data.get('invoice_message', '')
         self.advertisement_text = data.get('advertisement_text', '')
         self.advertisement_product_ids = data.get('advertisement_product_ids', [])
@@ -160,6 +171,9 @@ class AppState:
             ]
             self.promotion_rules = [
                 PromotionRule(**x) for x in previous_data['promotion_rules']
+            ]
+            self.inventory_movements = [
+                InventoryMovement(**x) for x in previous_data.get('inventory_movements', [])
             ]
             self.invoice_message = previous_data['invoice_message']
             self.advertisement_text = previous_data['advertisement_text']
@@ -184,22 +198,86 @@ class AppState:
             for account in self.accounts
         )
 
+    def receivable_credit(self):
+        return sum(
+            sale.total for sale in self.sales
+            if getattr(sale, 'payment_type', 'cash') == 'credit'
+        )
+
+    def receivable_checks(self):
+        return sum(
+            sale.total for sale in self.sales
+            if getattr(sale, 'payment_type', 'cash') == 'check'
+        )
+
+    def payable_credit(self):
+        return sum(
+            product.qty * product.buy_price
+            for product in self.products
+            if getattr(product, 'purchase_payment_type', 'cash') == 'credit'
+        )
+
+    def payable_checks(self):
+        return sum(
+            product.qty * product.buy_price
+            for product in self.products
+            if getattr(product, 'purchase_payment_type', 'cash') == 'check'
+        )
+
+    def upcoming_checks(self, days=1):
+        today = date.today()
+        limit = today.fromordinal(today.toordinal() + days)
+        result = []
+        for sale in self.sales:
+            if getattr(sale, 'payment_type', 'cash') == 'check':
+                due = getattr(sale, 'check_due_date', '')
+                if due:
+                    try:
+                        due_date = date.fromisoformat(due)
+                        if today <= due_date <= limit:
+                            result.append(sale)
+                    except ValueError:
+                        pass
+        for product in self.products:
+            if getattr(product, 'purchase_payment_type', 'cash') == 'check':
+                due = getattr(product, 'purchase_check_due_date', '')
+                if due:
+                    try:
+                        due_date = date.fromisoformat(due)
+                        if today <= due_date <= limit:
+                            result.append(product)
+                    except ValueError:
+                        pass
+        return result
+
     def total_inventory_value(self):
         return sum(product.qty * product.buy_price for product in self.products)
 
     def total_capital(self):
         return self.total_account_balances() + self.total_inventory_value()
 
-    def eligible_promotion(self, customer_id):
+    def eligible_promotion(self, customer_id, invoice_total=0.0):
         customer = next((x for x in self.customers if x.id == customer_id), None)
-        if customer is None:
+        if customer is None or getattr(customer, 'promotion_disabled', False):
             return None
-        eligible = [
-            rule
-            for rule in self.promotion_rules
-            if customer.promotion_count >= rule.purchase_count
-        ]
-        return max(eligible, key=lambda x: x.purchase_count, default=None)
+        eligible = []
+        for rule in self.promotion_rules:
+            condition_type = getattr(rule, 'condition_type', 'count')
+            count_ok = (
+                condition_type in {'count', 'both'}
+                and customer.promotion_count >= rule.purchase_count
+            )
+            amount_ok = (
+                condition_type in {'amount', 'both'}
+                and float(invoice_total) >= getattr(rule, 'minimum_amount', 0.0)
+            )
+            if (
+                (condition_type == 'count' and count_ok)
+                or (condition_type == 'amount' and amount_ok)
+                or (condition_type == 'both' and count_ok and amount_ok)
+            ):
+                eligible.append(rule)
+        return max(eligible, key=lambda x: x.discount_percent, default=None)
 
     def _account_by_id(self, account_id):
         return next((x for x in self.accounts if x.id == account_id), None)
@@ -292,7 +370,7 @@ class AppState:
         account_number='', card_number='', iban='', description='',
         credit_type='', record_id=None
     ):
-        if kind not in {'cash', 'bank', 'credit'}:
+        if kind not in {'cash', 'bank', 'check', 'credit'}:
             raise ValueError('نوع حساب معتبر نیست')
         if opening_balance < 0:
             raise ValueError('موجودی اولیه نمی‌تواند منفی باشد')
@@ -372,16 +450,23 @@ class AppState:
             await self._save()
 
     async def save_promotion_rule(
-        self, purchase_count, discount_percent, record_id=None
+        self, purchase_count, discount_percent, record_id=None,
+        minimum_amount=0.0, condition_type='count'
     ):
-        if purchase_count < 1:
+        if condition_type in {'count', 'both'} and purchase_count < 1:
             raise ValueError('تعداد خرید باید حداقل یک باشد')
+        if condition_type in {'amount', 'both'} and minimum_amount < 0:
+            raise ValueError('حداقل مبلغ نمی‌تواند منفی باشد')
+        if condition_type not in {'count', 'amount', 'both'}:
+            raise ValueError('نوع شرط قانون معتبر نیست')
         if discount_percent <= 0 or discount_percent > 100:
             raise ValueError('درصد تخفیف باید بین ۰ تا ۱۰۰ باشد')
         rule = PromotionRule(
             record_id or uuid.uuid4().hex,
             int(purchase_count),
             float(discount_percent),
+            float(minimum_amount),
+            condition_type,
         )
         if record_id:
             self.promotion_rules = [
@@ -424,7 +509,9 @@ class AppState:
 
     async def save_product(
         self, name, category_id, unit, qty, buy_price, profit_percent=0.0,
-        record_id=None, purchase_account_id=None
+        record_id=None, purchase_account_id=None,
+        purchase_payment_type='cash', purchase_check_number='',
+        purchase_check_due_date=''
     ):
         name = name.strip()
         unit = unit.strip() or 'عدد'
@@ -448,27 +535,34 @@ class AppState:
             purchase_total = qty * buy_price
         else:
             purchase_total = 0.0
-        payable_accounts = [
-            account for account in self.accounts if account.kind != 'credit'
-        ]
-        if purchase_total and payable_accounts and not selected_account_id:
+        if purchase_total and purchase_payment_type not in {'cash','bank','check','credit'}:
+            raise ValueError('روش پرداخت خرید معتبر نیست')
+        if purchase_total and purchase_payment_type in {'cash','bank','check','credit'} and not selected_account_id:
             raise ValueError('حساب پرداخت‌کنندهٔ خرید کالا را انتخاب کنید')
         selected_account = self._account_by_id(selected_account_id)
         if purchase_total and selected_account_id and selected_account is None:
             raise ValueError('حساب پرداخت‌کنندهٔ خرید کالا پیدا نشد')
-        if purchase_total and selected_account and selected_account.kind == 'credit':
-            raise ValueError('برای خرید کالا حساب نقدی یا بانکی انتخاب کنید')
-        if purchase_total and selected_account_id:
+        if purchase_total and purchase_payment_type in {'cash','bank'} and selected_account.kind not in {'cash','bank'}:
+            raise ValueError('برای پرداخت نقدی یا بانکی حساب معتبر انتخاب کنید')
+        if purchase_total and purchase_payment_type in {'check','credit'} and selected_account.kind != 'credit':
+            raise ValueError('برای خرید چکی یا نسیه حساب اعتباری انتخاب کنید')
+        if purchase_total and purchase_payment_type == 'check' and (
+            not purchase_check_number or not purchase_check_due_date
+        ):
+            raise ValueError('شماره و تاریخ سررسید چک را وارد کنید')
+        if purchase_total and purchase_payment_type in {'cash','bank'} and selected_account_id:
             self._check_funds(selected_account_id, purchase_total)
         item = Product(
             item_id, name, category_id, unit, qty, buy_price,
-            profit_percent, suggested, selected_account_id
+            profit_percent, suggested, selected_account_id,
+            purchase_payment_type, purchase_check_number,
+            purchase_check_due_date
         )
         if record_id:
             self.products = [item if x.id == record_id else x for x in self.products]
         else:
             self.products = [*self.products, item]
-        if purchase_total and selected_account_id:
+        if purchase_total and selected_account_id and purchase_payment_type in {'cash','bank'}:
             self._record_outflow(
                 selected_account_id,
                 purchase_total,
@@ -488,13 +582,96 @@ class AppState:
         self.products = [x for x in self.products if x.id != record_id]
         await self._save()
 
-    async def save_customer(self, sub_id, name, phone, record_id=None):
+    async def record_inventory_movement(
+        self, product_id, kind, qty, movement_date=None, description=''
+    ):
+        if kind not in {'sale', 'waste', 'shortage', 'adjustment'}:
+            raise ValueError('نوع گردش موجودی معتبر نیست')
+        if qty <= 0:
+            raise ValueError('مقدار باید بیشتر از صفر باشد')
+        product = next((x for x in self.products if x.id == product_id), None)
+        if product is None:
+            raise ValueError('کالا پیدا نشد')
+        if kind in {'waste', 'shortage', 'adjustment'} and qty > product.qty:
+            raise ValueError('مقدار ثبت‌شده از موجودی فعلی بیشتر است')
+        movement = InventoryMovement(
+            uuid.uuid4().hex,
+            product_id,
+            kind,
+            float(qty),
+            movement_date or date.today().isoformat(),
+            description.strip(),
+        )
+        self.inventory_movements = [*self.inventory_movements, movement]
+        if kind in {'waste', 'shortage', 'adjustment'}:
+            self.products = [
+                Product(
+                    x.id, x.name, x.category_id, x.unit,
+                    x.qty - qty,
+                    x.buy_price, x.profit_percent, x.suggested_price,
+                    x.purchase_account_id,
+                    getattr(x, 'purchase_payment_type', 'cash'),
+                    getattr(x, 'purchase_check_number', ''),
+                    getattr(x, 'purchase_check_due_date', ''),
+                )
+                if x.id == product_id else x
+                for x in self.products
+            ]
+        await self._save()
+
+    def product_stats(self, product_id):
+        sales_qty = sum(
+            s.qty for s in self.sales if s.product_id == product_id
+        )
+        waste_qty = sum(
+            m.qty for m in self.inventory_movements
+            if m.product_id == product_id and m.kind == 'waste'
+        )
+        shortage_qty = sum(
+            m.qty for m in self.inventory_movements
+            if m.product_id == product_id and m.kind == 'shortage'
+        )
+        sales = [s for s in self.sales if s.product_id == product_id]
+        revenue = sum(s.total for s in sales)
+        profit = sum(getattr(s, 'profit', s.total - s.qty * s.buy_price) for s in sales)
+        waste_cost = waste_qty * next(
+            (p.buy_price for p in self.products if p.id == product_id), 0.0
+        )
+        shortage_cost = shortage_qty * next(
+            (p.buy_price for p in self.products if p.id == product_id), 0.0
+        )
+        product = next((p for p in self.products if p.id == product_id), None)
+        return {
+            'sold_qty': sales_qty,
+            'waste_qty': waste_qty,
+            'shortage_qty': shortage_qty,
+            'revenue': revenue,
+            'profit': profit,
+            'waste_cost': waste_cost,
+            'shortage_cost': shortage_cost,
+            'remaining_qty': product.qty if product else 0.0,
+        }
+
+    async def save_customer(
+        self, sub_id, name, phone, record_id=None,
+        promotion_disabled=False
+    ):
         name, phone = name.strip(), phone.strip()
         if not name or not phone:
             raise ValueError('نام و شمارهٔ موبایل را وارد کنید')
         if any((((x.sub_id == sub_id or x.phone == phone) and x.id != record_id) for x in self.customers)):
             raise ValueError('شمارهٔ اشتراک یا موبایل تکراری است')
-        item = Customer((record_id or uuid.uuid4().hex), sub_id, name, phone)
+        existing = next(
+            (x for x in self.customers if x.id == record_id), None
+        ) if record_id else None
+        item = Customer(
+            (record_id or uuid.uuid4().hex),
+            sub_id,
+            name,
+            phone,
+            getattr(existing, 'promotion_count', 0) if existing else 0,
+            bool(promotion_disabled),
+        )
         if record_id:
             self.customers = [item if x.id == record_id else x for x in self.customers]
         else:
@@ -511,7 +688,8 @@ class AppState:
         self, customer, items, invoice_id, products_map,
         payment_type='cash', payment_account_id=None,
         promotion_discount_percent=0.0, promotion_rule_id=None,
-        customer_purchase_number=0
+        customer_purchase_number=0, invoice_date=None,
+        check_number='', check_due_date=''
     ):
         requested = {}
         prepared = []
@@ -534,7 +712,7 @@ class AppState:
                 raise ValueError(f"موجودی {product.name} کافی نیست؛ موجودی فعلی: {product.qty:g} {product.unit}")
 
         created = []
-        today_str = date.today().isoformat()
+        invoice_date = invoice_date or date.today().isoformat()
         for product, qty, price, disc in prepared:
             gross = qty * price
             disc_amount = gross * (disc / 100.0)
@@ -543,17 +721,19 @@ class AppState:
             created.append(
                 Sale(
                     uuid.uuid4().hex, product.id, customer.id, product.name, customer.name,
-                    qty, product.unit, price, net_total, today_str, invoice_id,
+                    qty, product.unit, price, net_total, invoice_date, invoice_id,
                     product.buy_price, disc, disc_amount, profit,
                     payment_type, payment_account_id, promotion_discount_percent,
-                    promotion_rule_id, customer_purchase_number
+                    promotion_rule_id, customer_purchase_number,
+                    check_number, check_due_date
                 )
             )
         return created, requested
 
     async def record_invoice(
         self, customer_id, items, invoice_id, payment_type='cash',
-        payment_account_id=None, promotion_rule_id=None
+        payment_account_id=None, promotion_rule_id=None,
+        check_number='', check_due_date=''
     ):
         customer = next((x for x in self.customers if x.id == customer_id), None)
         if not customer:
@@ -561,13 +741,15 @@ class AppState:
         if not items:
             raise ValueError('حداقل یک قلم به فاکتور اضافه کنید')
 
-        if payment_type not in {'cash', 'credit'}:
+        if payment_type not in {'cash', 'bank', 'check', 'credit'}:
             raise ValueError('روش پرداخت معتبر نیست')
         payable_accounts = [
             account for account in self.accounts if account.kind != 'credit'
         ]
-        if payment_type == 'cash' and payable_accounts and not payment_account_id:
+        if payment_type in {'cash', 'bank'} and payable_accounts and not payment_account_id:
             raise ValueError('حساب دریافت وجه را انتخاب کنید')
+        if payment_type == 'check' and (not check_number or not check_due_date):
+            raise ValueError('شماره و تاریخ سررسید چک را وارد کنید')
         rule = next(
             (x for x in self.promotion_rules if x.id == promotion_rule_id), None
         ) if promotion_rule_id else None
@@ -593,11 +775,14 @@ class AppState:
             promotion_discount,
             rule.id if rule else None,
             customer_purchase_number,
+            None,
+            check_number,
+            check_due_date,
         )
         total = sum(x.total for x in created)
-        if payment_type == 'cash' and payment_account_id:
+        if payment_type in {'cash', 'bank'} and payment_account_id:
             account = self._account_by_id(payment_account_id)
-            if account is None or account.kind == 'credit':
+            if account is None or account.kind not in {'cash', 'bank'}:
                 raise ValueError('حساب دریافت وجه پیدا نشد')
         self.products = [
             Product(x.id, x.name, x.category_id, x.unit, (x.qty - requested.get(x.id, 0)), x.buy_price, x.profit_percent, x.suggested_price, x.purchase_account_id)
@@ -614,7 +799,7 @@ class AppState:
             )
             for x in self.customers
         ]
-        if payment_type == 'cash' and payment_account_id:
+        if payment_type in {'cash', 'bank'} and payment_account_id:
             self._record_inflow(
                 payment_account_id,
                 total,
@@ -627,7 +812,8 @@ class AppState:
 
     async def update_invoice(
         self, invoice_id, customer_id, items,
-        payment_type=None, payment_account_id=None
+        payment_type=None, payment_account_id=None,
+        check_number=None, check_due_date=None
     ):
         customer = next((x for x in self.customers if x.id == customer_id), None)
         if not customer:
@@ -661,6 +847,17 @@ class AppState:
         customer_purchase_number = getattr(
             old_payment, 'customer_purchase_number', 0
         )
+        check_number = (
+            check_number
+            if check_number is not None
+            else getattr(old_payment, 'check_number', '')
+        )
+        check_due_date = (
+            check_due_date
+            if check_due_date is not None
+            else getattr(old_payment, 'check_due_date', '')
+        )
+        original_invoice_date = getattr(old_payment, 'date', date.today().isoformat())
         products_map = {x.id: x for x in base_products}
         created, requested = self._build_invoice_sales(
             customer,
@@ -672,18 +869,23 @@ class AppState:
             promotion_discount,
             promotion_rule_id,
             customer_purchase_number,
+            original_invoice_date,
+            check_number,
+            check_due_date,
         )
-        if payment_type not in {'cash', 'credit'}:
+        if payment_type not in {'cash', 'bank', 'check', 'credit'}:
             raise ValueError('روش پرداخت معتبر نیست')
+        if payment_type == 'check' and (not check_number or not check_due_date):
+            raise ValueError('شماره و تاریخ سررسید چک را وارد کنید')
         if (
-            payment_type == 'cash'
+            payment_type in {'cash', 'bank'}
             and any(account.kind != 'credit' for account in self.accounts)
             and not payment_account_id
         ):
             raise ValueError('حساب دریافت وجه را انتخاب کنید')
-        if payment_type == 'cash' and payment_account_id:
+        if payment_type in {'cash', 'bank'} and payment_account_id:
             account = self._account_by_id(payment_account_id)
-            if account is None or account.kind == 'credit':
+            if account is None or account.kind not in {'cash', 'bank'}:
                 raise ValueError('حساب دریافت وجه پیدا نشد')
         self._remove_reference_entries('sale', invoice_id)
         total = sum(x.total for x in created)
@@ -694,7 +896,7 @@ class AppState:
         ]
         remaining_sales = [x for x in self.sales if invoice_key(x) != invoice_id]
         self.sales = [*created, *remaining_sales]
-        if payment_type == 'cash' and payment_account_id:
+        if payment_type in {'cash', 'bank'} and payment_account_id:
             self._record_inflow(
                 payment_account_id,
                 total,

@@ -16,12 +16,14 @@ def CustomersScreen():
     name, set_name = ft.use_state('')
     phone, set_phone = ft.use_state('')
     query, set_query = ft.use_state('')
+    promotion_disabled, set_promotion_disabled = ft.use_state(False)
     
     def begin_edit(item=None):
         set_editing_id(item.id if item else None)
         set_sub_id(str(item.sub_id) if item else '')
         set_name(item.name if item else '')
         set_phone(item.phone if item else '')
+        set_promotion_disabled(getattr(item, 'promotion_disabled', False) if item else False)
         set_form_open(True)
 
     async def save(e=None):
@@ -45,7 +47,11 @@ def CustomersScreen():
                     show_message('این شماره موبایل قبلا برای مشتری دیگری ثبت شده است')
                     return
 
-        if await run_action(state.save_customer(number, name, phone, editing_id)):
+        if await run_action(
+            state.save_customer(
+                number, name, phone, editing_id, promotion_disabled
+            )
+        ):
             set_form_open(False)
 
     async def remove(e=None):
@@ -86,7 +92,12 @@ def CustomersScreen():
         content=ft.Column(tight=True, controls=[
             ft.TextField(label='شمارهٔ اشتراک', value=sub_id, keyboard_type=ft.KeyboardType.NUMBER, autofocus=True, on_change=(lambda e: set_sub_id(e.control.value))), 
             ft.TextField(label='نام و نام خانوادگی', value=name, on_change=(lambda e: set_name(e.control.value))), 
-            ft.TextField(label='شمارهٔ موبایل', value=phone, keyboard_type=ft.KeyboardType.PHONE, on_change=(lambda e: set_phone(e.control.value)))
+            ft.TextField(label='شمارهٔ موبایل', value=phone, keyboard_type=ft.KeyboardType.PHONE, on_change=(lambda e: set_phone(e.control.value))),
+            ft.Checkbox(
+                label='عدم اعمال تخفیف برای این مشتری',
+                value=promotion_disabled,
+                on_change=lambda e: set_promotion_disabled(e.control.value),
+            ),
         ]), 
         actions=[
             ft.TextButton('انصراف', on_click=(lambda e: set_form_open(False))), 

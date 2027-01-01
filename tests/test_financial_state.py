@@ -134,6 +134,69 @@ class FinancialStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored.sales[0].payment_type, 'cash')
         self.assertEqual(restored.accounts, [])
 
+    async def test_invoice_update_keeps_original_date_and_inventory(self):
+        app = AppState(MemoryStorage())
+        await app.save_account('cash', '2026-12-17', 'صندوق', 10000)
+        await app.save_category('خوراکی')
+        await app.save_product(
+            'نان', app.categories[0].id, 'عدد', 5, 1000,
+            purchase_account_id=app.accounts[0].id,
+        )
+        await app.save_customer(1, 'مشتری', '09120000000')
+        product = app.products[0]
+        customer = app.customers[0]
+        line = {
+            'product_id': product.id,
+            'qty': 1,
+            'sell_price': 2000,
+            'discount_percent': 0,
+        }
+        await app.record_invoice(
+            customer.id, [line], 'old-invoice',
+            'cash', app.accounts[0].id,
+        )
+        app.sales = [
+            Sale(
+                sale.id, sale.product_id, sale.customer_id,
+                sale.product_name, sale.customer_name, sale.qty,
+                sale.unit, sale.sell_price, sale.total,
+                '2026-12-15', sale.invoice_id, sale.buy_price,
+                sale.discount_percent, sale.discount_amount,
+                sale.profit, sale.payment_type, sale.payment_account_id,
+                sale.promotion_discount_percent, sale.promotion_rule_id,
+                sale.customer_purchase_number,
+            )
+            if sale.invoice_id == 'old-invoice' else sale
+            for sale in app.sales
+        ]
+        await app.update_invoice(
+            'old-invoice', customer.id, [
+                {**line, 'qty': 2}
+            ],
+            'cash', app.accounts[0].id,
+        )
+        updated = next(s for s in app.sales if s.invoice_id == 'old-invoice')
+        self.assertEqual(updated.date, '2026-12-15')
+        self.assertEqual(updated.qty, 2)
+        self.assertEqual(app.products[0].qty, 3)
+
+    async def test_inventory_waste_and_rule_conditions(self):
+        app = AppState(MemoryStorage())
+        app.products = [
+            Product('product', 'آب', 'category', 'عدد', 10, 1000)
+        ]
+        await app.record_inventory_movement(
+            'product', 'waste', 2, '2026-12-17', 'شکسته'
+        )
+        stats = app.product_stats('product')
+        self.assertEqual(stats['waste_qty'], 2)
+        self.assertEqual(stats['remaining_qty'], 8)
+        await app.save_promotion_rule(5, 10, minimum_amount=5000, condition_type='both')
+        app.customers = [
+            Customer('customer', 1, 'مشتری', '09120000000', 5)
+        ]
+        self.assertIsNotNone(app.eligible_promotion('customer', 6000))
+
     async def test_outflow_cannot_overdraw_an_account(self):
         app = AppState(MemoryStorage())
         await app.save_account('bank', '2026-12-17', 'بانک', 100)

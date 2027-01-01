@@ -20,6 +20,12 @@ def ProductsScreen():
     profit_percent, set_profit_percent = ft.use_state('')
     purchase_account_id, set_purchase_account_id = ft.use_state('')
     query, set_query = ft.use_state('')
+    purchase_payment_type, set_purchase_payment_type = ft.use_state('cash')
+    purchase_check_number, set_purchase_check_number = ft.use_state('')
+    purchase_check_due_date, set_purchase_check_due_date = ft.use_state('')
+    manage_id, set_manage_id = ft.use_state(None)
+    movement_kind, set_movement_kind = ft.use_state('waste')
+    movement_qty, set_movement_qty = ft.use_state('')
 
     cat_map = {c.id: c.name for c in state.categories}
     fixed_units = ['عدد', 'کیلوگرم', 'لیتر']
@@ -33,6 +39,9 @@ def ProductsScreen():
         set_buy_price(str(item.buy_price) if item else '')
         set_profit_percent(str(item.profit_percent) if item else '')
         set_purchase_account_id(item.purchase_account_id if item else '')
+        set_purchase_payment_type(getattr(item, 'purchase_payment_type', 'cash') if item else 'cash')
+        set_purchase_check_number(getattr(item, 'purchase_check_number', '') if item else '')
+        set_purchase_check_due_date(getattr(item, 'purchase_check_due_date', '') if item else '')
         set_form_open(True)
 
     visible_products = [
@@ -87,6 +96,9 @@ def ProductsScreen():
                 pp_val,
                 editing_id,
                 purchase_account_id or None,
+                purchase_payment_type,
+                purchase_check_number,
+                purchase_check_due_date,
             )
         ):
             set_form_open(False)
@@ -110,7 +122,12 @@ def ProductsScreen():
         on_select=lambda e: set_unit(str(e.control.value) if e.control.value else 'عدد'),
     )
     purchase_accounts = [
-        account for account in state.accounts if account.kind != 'credit'
+        account for account in state.accounts
+        if (
+            account.kind in {'cash', 'bank'}
+            if purchase_payment_type in {'cash', 'bank'}
+            else account.kind in {'check', 'credit'}
+        )
     ]
     purchase_account_dropdown = ft.Dropdown(
         label='حساب پرداخت‌کنندهٔ خرید کالا',
@@ -130,7 +147,34 @@ def ProductsScreen():
         content=ft.Column(tight=True, scroll=ft.ScrollMode.AUTO, controls=[
             ft.TextField(label='نام کالا', value=name, autofocus=True, on_change=(lambda e: set_name(e.control.value))),
             cat_dropdown,
+            ft.Dropdown(
+                label='نحوه پرداخت خرید',
+                value=purchase_payment_type,
+                options=[
+                    ft.DropdownOption(key='cash', text='نقدی'),
+                    ft.DropdownOption(key='bank', text='بانکی'),
+                    ft.DropdownOption(key='check', text='چکی'),
+                    ft.DropdownOption(key='credit', text='نسیه'),
+                ],
+                on_select=lambda e: set_purchase_payment_type(e.control.value or 'cash'),
+            ),
             *([purchase_account_dropdown] if purchase_accounts else []),
+            *(
+                [
+                    ft.TextField(
+                        label='شماره چک',
+                        value=purchase_check_number,
+                        on_change=lambda e: set_purchase_check_number(e.control.value),
+                    ),
+                    ft.TextField(
+                        label='تاریخ سررسید چک (میلادی)',
+                        value=purchase_check_due_date,
+                        hint_text='2027-01-10',
+                        on_change=lambda e: set_purchase_check_due_date(e.control.value),
+                    ),
+                ]
+                if purchase_payment_type == 'check' else []
+            ),
             unit_dropdown,
             ft.TextField(label='یا واحد دلخواه را تایپ کنید', value=unit, on_change=(lambda e: set_unit(e.control.value))),
             ft.TextField(label='موجودی', value=qty, keyboard_type=ft.KeyboardType.NUMBER, on_change=(lambda e: set_qty(e.control.value))),
@@ -160,8 +204,79 @@ def ProductsScreen():
         on_dismiss=(lambda e: set_delete_id(None))
     )
 
+    async def save_movement(e=None):
+        try:
+            qty_value = float(movement_qty)
+        except ValueError:
+            show_message('مقدار ضایعات یا کسری باید عدد باشد')
+            return
+        if await run_action(
+            state.record_inventory_movement(
+                manage_id, movement_kind, qty_value
+            )
+        ):
+            set_manage_id(None)
+            set_movement_qty('')
+
+    managed_product = next(
+        (p for p in state.products if p.id == manage_id),
+        None,
+    )
+    managed_stats = (
+        state.product_stats(manage_id) if managed_product else None
+    )
+    movement_dialog = ft.AlertDialog(
+        title=ft.Text(
+            f'مدیریت کالا: {managed_product.name}'
+            if managed_product else 'مدیریت کالا'
+        ),
+        content=ft.Column(
+            tight=True,
+            scroll=ft.ScrollMode.AUTO,
+            controls=[
+                ft.Text(
+                    f"موجودی: {managed_product.qty:g} {managed_product.unit}"
+                    if managed_product else ''
+                ),
+                ft.Text(
+                    f"فروش: {managed_stats['sold_qty']:g} · "
+                    f"ضایعات: {managed_stats['waste_qty']:g} · "
+                    f"کسری: {managed_stats['shortage_qty']:g}"
+                    if managed_stats else ''
+                ),
+                ft.Text(
+                    f"فروش خالص: {money(managed_stats['revenue'])} · "
+                    f"سود: {money(managed_stats['profit'])}"
+                    if managed_stats else ''
+                ),
+                ft.Dropdown(
+                    label='نوع ثبت',
+                    value=movement_kind,
+                    options=[
+                        ft.DropdownOption(key='waste', text='ضایعات'),
+                        ft.DropdownOption(key='shortage', text='کسری'),
+                        ft.DropdownOption(key='adjustment', text='اصلاح موجودی'),
+                    ],
+                    on_select=lambda e: set_movement_kind(e.control.value or 'waste'),
+                ),
+                ft.TextField(
+                    label='مقدار',
+                    value=movement_qty,
+                    keyboard_type=ft.KeyboardType.NUMBER,
+                    on_change=lambda e: set_movement_qty(e.control.value),
+                ),
+            ],
+        ),
+        actions=[
+            ft.TextButton('بستن', on_click=lambda e: set_manage_id(None)),
+            ft.FilledButton('ثبت گردش', on_click=save_movement),
+        ],
+        on_dismiss=lambda e: set_manage_id(None),
+    )
+
     ft.use_dialog(dialog if form_open else None)
     ft.use_dialog(confirm if delete_id else None)
+    ft.use_dialog(movement_dialog if manage_id else None)
 
     rows = []
     for item in visible_products:
@@ -177,6 +292,11 @@ def ProductsScreen():
                         ft.Text(f"موجودی: {item.qty:g} {item.unit} · خرید: {money(item.buy_price)}", color=ft.Colors.ON_SURFACE_VARIANT),
                         ft.Text(f"سود: {item.profit_percent:g}% · فروش پیشنهادی: {money(item.suggested_price)}", color=ft.Colors.PRIMARY),
                     ]),
+                    ft.IconButton(
+                        ft.Icons.ANALYTICS,
+                        tooltip='مدیریت ضایعات، کسری و گزارش کالا',
+                        on_click=lambda e, item=item: set_manage_id(item.id),
+                    ),
                     ft.IconButton(ft.Icons.EDIT, tooltip='ویرایش', on_click=(lambda e, item=item: begin_edit(item))),
                     ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip='حذف', icon_color=ft.Colors.ERROR, on_click=(lambda e, item=item: set_delete_id(item.id)))
                 ])

@@ -20,7 +20,12 @@ def _to_iso(value):
 
 
 def _account_type(kind):
-    return {'cash': 'نقدی', 'bank': 'بانکی', 'credit': 'اعتباری'}.get(kind, kind)
+    return {
+        'cash': 'نقدی',
+        'bank': 'بانکی',
+        'check': 'چکی',
+        'credit': 'نسیه',
+    }.get(kind, kind)
 
 
 @ft.component
@@ -90,7 +95,8 @@ def AccountsScreen():
         options=[
             ft.DropdownOption(key='cash', text='نقدی'),
             ft.DropdownOption(key='bank', text='بانکی'),
-            ft.DropdownOption(key='credit', text='اعتباری'),
+            ft.DropdownOption(key='check', text='چکی'),
+            ft.DropdownOption(key='credit', text='نسیه'),
         ],
         on_select=lambda e: set_kind(e.control.value or 'cash'),
     )
@@ -122,15 +128,6 @@ def AccountsScreen():
         ])
     else:
         fields.extend([
-            ft.Dropdown(
-                label='نوع اعتبار',
-                value=credit_type,
-                options=[
-                    ft.DropdownOption(key='check', text='چک'),
-                    ft.DropdownOption(key='credit', text='نسیه'),
-                ],
-                on_select=lambda e: set_credit_type(e.control.value or 'check'),
-            ),
             ft.TextField(label='توضیحات', value=description, multiline=True, min_lines=2, on_change=lambda e: set_description(e.control.value)),
         ])
 

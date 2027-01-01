@@ -207,6 +207,10 @@ def HomeScreen():
             metric_card('سرمایهٔ کل (حساب‌ها و کالاها)', money(total_capital), ft.Icons.ACCOUNT_BALANCE_WALLET, ft.Colors.SECONDARY),
             metric_card('تعداد فاکتورها', str(invoice_count), ft.Icons.RECEIPT_LONG, ft.Colors.SECONDARY),
             metric_card('تعداد کالاها', str(len(state.products)), ft.Icons.INVENTORY_2, ft.Colors.ON_SURFACE_VARIANT),
+            metric_card('بستانکار نسیه مشتریان', money(state.receivable_credit()), ft.Icons.CREDIT_SCORE, ft.Colors.PRIMARY),
+            metric_card('بدهکار نسیه خریدها', money(state.payable_credit()), ft.Icons.PAYMENT, ft.Colors.ERROR),
+            metric_card('بستانکار چک مشتریان', money(state.receivable_checks()), ft.Icons.DESCRIPTION, ft.Colors.PRIMARY),
+            metric_card('بدهکار چک خریدها', money(state.payable_checks()), ft.Icons.MONEY_OFF, ft.Colors.ERROR),
         ]
     )
 
@@ -258,6 +262,12 @@ def HomeScreen():
             ft.Text(f'کل هزینه‌ها (کالاهای فروش‌رفته و جاری): {money(total_costs)}', weight=ft.FontWeight.BOLD, color=ft.Colors.ERROR),
             ft.Text(f'جمع کل سرمایه (حساب‌ها + کالاهای موجود): {money(total_capital)}', weight=ft.FontWeight.BOLD, color=ft.Colors.PRIMARY),
             ft.Divider(height=1),
+            ft.Text('حساب‌های نسیه و چک', weight=ft.FontWeight.BOLD),
+            ft.Text(f'بستانکار نسیه مشتریان: {money(state.receivable_credit())}', color=ft.Colors.PRIMARY),
+            ft.Text(f'بدهکار نسیه خریدها: {money(state.payable_credit())}', color=ft.Colors.ERROR),
+            ft.Text(f'بستانکار چک مشتریان: {money(state.receivable_checks())}', color=ft.Colors.PRIMARY),
+            ft.Text(f'بدهکار چک خریدها: {money(state.payable_checks())}', color=ft.Colors.ERROR),
+            ft.Divider(height=1),
             ft.Text('کالاهای فروخته‌شده در این بازه (بر اساس مقدار):', weight=ft.FontWeight.BOLD),
             *(sold_rows if sold_rows else [ft.Text('در این بازه فروشی ثبت نشده است.', color=ft.Colors.ON_SURFACE_VARIANT)])
         ])
@@ -290,7 +300,11 @@ def HomeScreen():
             ft.Text('وضعیت انبار', theme_style=theme.Text.TITLE, weight=ft.FontWeight.BOLD), 
             ft.Text(f"{sum((1 for p in state.products if p.qty <= 0))} کالای ناموجود", color=ft.Colors.ON_SURFACE_VARIANT), 
             ft.Text(f"{sum((1 for p in state.products if 0 < p.qty <= 5))} کالای رو به اتمام", color=ft.Colors.ON_SURFACE_VARIANT), 
-            ft.Text(f"{sum((1 for p in state.products if p.qty > 5))} کالای موجود", color=ft.Colors.ON_SURFACE_VARIANT)
+            ft.Text(f"{sum((1 for p in state.products if p.qty > 5))} کالای موجود", color=ft.Colors.ON_SURFACE_VARIANT),
+            ft.Text(
+                f"چک‌های سررسید فردا و امروز: {len(state.upcoming_checks(1))}",
+                color=ft.Colors.ERROR if state.upcoming_checks(1) else ft.Colors.ON_SURFACE_VARIANT,
+            ),
         ])
     )
 
